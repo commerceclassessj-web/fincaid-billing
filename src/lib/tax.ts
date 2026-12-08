@@ -66,3 +66,29 @@ export function sumLines(lines: LineCalc[], extraCharges = 0, roundOff = true): 
     cess: round2(t.cess), amount: round2(t.amount), roundOff: round2(total - raw), total,
   }
 }
+
+/** Tax on an already-known taxable value (used after a bill discount is shared out). */
+export function taxOn(taxable: number, gstRate: number, cessRate: number, mode: TaxMode): LineCalc {
+  const rate = mode === 'none' ? 0 : gstRate || 0
+  const tax = round2((taxable * rate) / 100)
+  const cess = mode === 'none' ? 0 : round2((taxable * (cessRate || 0)) / 100)
+  let cgst = 0, sgst = 0, igst = 0
+  if (mode === 'inter') igst = tax
+  else if (mode === 'intra') { cgst = round2(tax / 2); sgst = round2(tax - cgst) }
+  return { taxable: round2(taxable), cgst, sgst, igst, cess, amount: round2(taxable + cgst + sgst + igst + cess) }
+}
+
+/**
+ * Shares a bill-level discount over the item lines in proportion to their value,
+ * so GST is charged on the discounted value. The last line absorbs rounding.
+ */
+export function shareDiscount(values: number[], discount: number): number[] {
+  const total = values.reduce((a, b) => a + b, 0)
+  if (!discount || total <= 0) return values.map(() => 0)
+  const d = Math.min(discount, total)
+  const shares = values.map((v) => round2((v / total) * d))
+  const diff = round2(d - shares.reduce((a, b) => a + b, 0))
+  const last = values.length - 1 - [...values].reverse().findIndex((v) => v > 0)
+  if (last >= 0 && last < shares.length) shares[last] = round2(shares[last] + diff)
+  return shares
+}

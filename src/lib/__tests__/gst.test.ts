@@ -57,3 +57,16 @@ describe('words and FY', () => {
     expect(fyOf('2027-04-01').label).toBe('27-28')
   })
 })
+
+import { shareDiscount, taxOn } from '../tax'
+describe('bill discount', () => {
+  it('shares discount pro-rata and exactly', () => {
+    const s = shareDiscount([3700, 2100, 1740], 100)
+    expect(s.reduce((a, b) => a + b, 0)).toBeCloseTo(100, 6)
+    expect(s[0]).toBe(49.07)
+  })
+  it('taxes a charge', () => {
+    expect(taxOn(500, 18, 0, 'intra')).toMatchObject({ cgst: 45, sgst: 45, amount: 590 })
+    expect(taxOn(500, 18, 0, 'none').amount).toBe(500)
+  })
+})

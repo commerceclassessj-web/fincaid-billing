@@ -1,7 +1,8 @@
 import type { SqlValue } from 'sql.js'
-import { fyOf } from '../lib/gst'
-import { calcLine, sumLines, taxModeFor } from '../lib/tax'
-import { defaultInvoiceSettings, defaultNumbering, defaultProfile } from './defaults'
+import { fyOf, round2 } from '../lib/gst'
+import { defaultSeries, periodKey, renderNumber, type Series } from '../lib/numbering'
+import { calcLine, shareDiscount, sumLines, taxModeFor, taxOn } from '../lib/tax'
+import { defaultInvoiceSettings, defaultProfile } from './defaults'
 import type { FirmDb } from './firmDb'
 import type {
   FirmProfile, InvoiceSettings, Item, Numbering, Party, PartySnapshot, Voucher, VoucherLine, VoucherType,
@@ -19,8 +20,6 @@ export const getInvoiceSettings = (db: FirmDb): InvoiceSettings => {
 }
 export const saveInvoiceSettings = (db: FirmDb, s: InvoiceSettings) => db.setSetting('invoice', s)
 
-export const getNumbering = (db: FirmDb): Numbering => ({ ...defaultNumbering(), ...db.getSetting<Partial<Numbering>>('numbering', {}) })
-export const saveNumbering = (db: FirmDb, n: Numbering) => db.setSetting('numbering', n)
 
 /* ---------- parties ---------- */
 
@@ -122,45 +121,72 @@ export function deleteItem(db: FirmDb, id: number) {
   db.audit('delete', 'item', id)
 }
 
-/* ---------- numbering ---------- */
+/* ---------- numbering (series) ---------- */
 
-export function formatNumber(rule: { prefix: string; padding: number }, fyLabel: string, seq: number) {
-  return rule.prefix.replace('{FY}', fyLabel) + String(seq).padStart(rule.padding, '0')
+export type SeriesMap = Record<VoucherType, Series[]>
+const ALL_TYPES: VoucherType[] = ['sale', 'purchase', 'sale_return', 'purchase_return', 'quotation', 'proforma', 'challan']
+
+export function getSeriesMap(db: FirmDb): SeriesMap {
+  const saved = db.getSetting<Partial<SeriesMap> | null>('series', null)
+  const legacy = db.getSetting<Partial<Numbering> | null>('numbering', null)
+  const out = {} as SeriesMap
+  for (const t of ALL_TYPES) {
+    if (saved?.[t]?.length) out[t] = saved[t]!
+    else if (legacy?.[t]) out[t] = [{ id: 'main', name: 'Main', format: legacy[t]!.prefix.replace('{FY}', '{FY2}') + '{SEQ}', padding: legacy[t]!.padding, reset: 'fy' }]
+    else out[t] = [defaultSeries(t)]
+  }
+  return out
+}
+export const saveSeriesMap = (db: FirmDb, m: SeriesMap) => db.setSetting('series', m)
+export const getSeries = (db: FirmDb, type: VoucherType, id?: string) => {
+  const list = getSeriesMap(db)[type]
+  return list.find((s) => s.id === id) ?? list[0]
 }
 
-export function nextNumber(db: FirmDb, type: VoucherType, date: string): { number: string; seq: number } {
-  const fy = fyOf(date).label
-  const r = db.get<{ m: number | null }>('SELECT MAX(seq) AS m FROM vouchers WHERE type = ? AND fy = ?', [type, fy])
-  const seq = (r?.m ?? 0) + 1
-  return { number: formatNumber(getNumbering(db)[type], fy, seq), seq }
+export function nextSeq(db: FirmDb, type: VoucherType, seriesId: string, date: string): number {
+  const s = getSeries(db, type, seriesId)
+  const r = db.get<{ m: number | null }>('SELECT MAX(seq) AS m FROM vouchers WHERE type = ? AND series = ? AND period = ?', [type, s.id, periodKey(s, date)])
+  return (r?.m ?? 0) + 1
 }
 
-/** Reads the numeric tail of a typed invoice number, so skipped numbers can be listed. */
-export function seqFromNumber(rule: { prefix: string }, fyLabel: string, number: string): number | null {
-  const prefix = rule.prefix.replace('{FY}', fyLabel)
-  if (!number.startsWith(prefix)) return null
-  const tail = number.slice(prefix.length)
-  return /^\d+$/.test(tail) ? Number(tail) : null
+/** Kept for older callers: next full number in the default series. */
+export function nextNumber(db: FirmDb, type: VoucherType, date: string) {
+  const s = getSeries(db, type)
+  const seq = nextSeq(db, type, s.id, date)
+  return { number: renderNumber(s, date, seq), seq }
 }
 
-/** Numbers skipped in the series (reserved for later entry). */
-export function missingNumbers(db: FirmDb, type: VoucherType, fy: string): string[] {
-  const rule = getNumbering(db)[type]
-  const seqs = db.all<{ seq: number }>('SELECT seq FROM vouchers WHERE type = ? AND fy = ? AND seq IS NOT NULL ORDER BY seq', [type, fy]).map((r) => r.seq)
-  const have = new Set(seqs)
-  const out: string[] = []
-  const max = seqs.length ? seqs[seqs.length - 1] : 0
-  for (let s = 1; s < max; s++) if (!have.has(s)) out.push(formatNumber(rule, fy, s))
+/** Numbers skipped in this financial year, per series (reserved for later entry). */
+export function missingNumbers(db: FirmDb, type: VoucherType, fy: string): { series: string; number: string; seq: number; period: string }[] {
+  const out: { series: string; number: string; seq: number; period: string }[] = []
+  for (const s of getSeriesMap(db)[type]) {
+    const rows = db.all<{ seq: number; period: string; date: string }>(
+      'SELECT seq, period, date FROM vouchers WHERE type = ? AND series = ? AND fy = ? AND seq IS NOT NULL ORDER BY period, seq', [type, s.id, fy])
+    const byPeriod = new Map<string, { seqs: Set<number>; max: number; date: string }>()
+    for (const r of rows) {
+      const e = byPeriod.get(r.period) ?? { seqs: new Set<number>(), max: 0, date: r.date }
+      e.seqs.add(r.seq); e.max = Math.max(e.max, r.seq)
+      byPeriod.set(r.period, e)
+    }
+    for (const [period, e] of byPeriod) {
+      for (let q = 1; q < e.max; q++) if (!e.seqs.has(q)) out.push({ series: s.id, number: renderNumber(s, e.date, q), seq: q, period })
+    }
+  }
   return out
 }
 
 /* ---------- vouchers ---------- */
 
+export type DraftLine = Omit<VoucherLine, 'taxable' | 'cgst' | 'sgst' | 'igst' | 'cess' | 'amount' | 'gross'>
+
 export interface VoucherDraft {
   id?: number
   type: VoucherType
-  number: string
+  series: string
+  seq: number
+  number: string        // used only for purchase-side vouchers typed freely
   date: string
+  due_date: string
   party_id: number | null
   party: PartySnapshot
   place_of_supply: string
@@ -171,55 +197,82 @@ export interface VoucherDraft {
   ref_date: string
   notes: string
   extra: Record<string, string>
-  lines: Omit<VoucherLine, 'taxable' | 'cgst' | 'sgst' | 'igst' | 'cess' | 'amount'>[]
+  bill_discount: number
+  bill_discount_pct: number
+  source_id: number | null
+  lines: DraftLine[]
 }
 
-export function computeDraft(profile: FirmProfile, d: Pick<VoucherDraft, 'type' | 'place_of_supply' | 'lines'>) {
-  const noTax = profile.gstType === 'composition' && d.type !== 'purchase' && d.type !== 'purchase_return'
-  const mode = taxModeFor(profile.stateCode, d.place_of_supply || profile.stateCode, noTax)
-  const lines = d.lines.map((l) => ({
-    ...l,
-    ...calcLine({ qty: l.qty, rate: l.rate, discountPct: l.discount_pct, gstRate: l.gst_rate, cessRate: l.cess_rate, priceInclTax: !!l.price_incl_tax }, mode),
-  }))
-  return { mode, lines, totals: sumLines(lines) }
+export const SALE_SIDE: VoucherType[] = ['sale', 'sale_return', 'quotation', 'proforma', 'challan']
+
+export function noTaxFor(profile: FirmProfile, type: VoucherType) {
+  if (profile.gstType === 'unregistered') return true
+  return profile.gstType === 'composition' && SALE_SIDE.includes(type)
+}
+
+export function computeDraft(profile: FirmProfile, d: Pick<VoucherDraft, 'type' | 'place_of_supply' | 'lines' | 'bill_discount' | 'bill_discount_pct'>) {
+  const mode = taxModeFor(profile.stateCode, d.place_of_supply || profile.stateCode, noTaxFor(profile, d.type))
+  const base = d.lines.map((l) => calcLine({ qty: l.qty, rate: l.rate, discountPct: l.discount_pct, gstRate: l.gst_rate, cessRate: l.cess_rate, priceInclTax: !!l.price_incl_tax }, mode))
+  const itemIdx = d.lines.map((l, i) => (l.kind === 'item' ? i : -1)).filter((i) => i >= 0)
+  const itemGross = itemIdx.reduce((a, i) => a + base[i].taxable, 0)
+  const billDiscount = round2(d.bill_discount_pct ? (itemGross * d.bill_discount_pct) / 100 : d.bill_discount || 0)
+  const shares = shareDiscount(itemIdx.map((i) => base[i].taxable), billDiscount)
+  const lines = d.lines.map((l, i) => {
+    const gross = base[i].taxable
+    const k = itemIdx.indexOf(i)
+    const calc = k >= 0 && shares[k] ? taxOn(gross - shares[k], l.gst_rate, l.cess_rate, mode) : base[i]
+    return { ...l, gross, ...calc }
+  })
+  return { mode, lines, billDiscount, itemGross: round2(itemGross), totals: sumLines(lines) }
+}
+
+function checkChronology(db: FirmDb, d: VoucherDraft, period: string) {
+  const before = db.get<{ number: string }>(`SELECT number FROM vouchers WHERE type = ? AND series = ? AND period = ? AND id != ?
+    AND seq IS NOT NULL AND ((date < ? AND seq > ?) OR (date > ? AND seq < ?)) LIMIT 1`, [d.type, d.series, period, d.id ?? -1, d.date, d.seq, d.date, d.seq])
+  if (before) throw new Error(`Serial ${d.seq} breaks date order with ${before.number}. Pick a serial that fits between bills of earlier and later dates.`)
 }
 
 export function saveVoucher(db: FirmDb, profile: FirmProfile, d: VoucherDraft): number {
-  const number = d.number.trim()
-  if (!number) throw new Error('Invoice number is required')
-  if (number.length > 16 && d.type === 'sale') throw new Error('GST allows at most 16 characters in an invoice number')
   if (!d.lines.length) throw new Error('Add at least one item')
   const fy = fyOf(d.date).label
+  const s = getSeries(db, d.type, d.series)
+  const period = periodKey(s, d.date)
+  const internal = d.type === 'purchase'
+  const seq = Math.round(d.seq)
+  if (!(seq > 0)) throw new Error('Serial number must be 1 or more')
+  const number = renderNumber(s, d.date, seq)
+  if (SALE_SIDE.includes(d.type) || d.type === 'purchase_return') {
+    if (number.length > 16) throw new Error('GST allows at most 16 characters in a document number')
+  }
   const dup = db.get<{ id: number }>('SELECT id FROM vouchers WHERE type = ? AND fy = ? AND number = ?', [d.type, fy, number])
-  if (dup && dup.id !== d.id) throw new Error(`Number ${number} is already used in FY ${fy}`)
+  if (dup && dup.id !== d.id) throw new Error(`Number ${number} is already used`)
+  if (!internal) checkChronology(db, { ...d, series: s.id, seq }, period)
 
-  const { mode, lines, totals } = computeDraft(profile, d)
-  const seq = seqFromNumber(getNumbering(db)[d.type], fy, number)
+  const { mode, lines, totals, billDiscount } = computeDraft(profile, d)
   const head: SqlValue[] = [
     d.type, number, seq, fy, d.date, d.party_id, JSON.stringify(d.party), d.place_of_supply || profile.stateCode,
     d.reverse_charge ? 1 : 0, mode, totals.taxable, totals.cgst, totals.sgst, totals.igst, totals.cess,
     totals.roundOff, totals.total, Math.min(d.paid || 0, totals.total), d.payment_mode || null,
     d.ref_no || null, d.ref_date || null, d.notes || null, JSON.stringify(d.extra ?? {}),
+    s.id, period, billDiscount, d.bill_discount_pct || 0, d.due_date || null, d.source_id,
   ]
+  const COLS = `type, number, seq, fy, date, party_id, party_snapshot, place_of_supply, reverse_charge, tax_mode, taxable, cgst, sgst, igst, cess,
+    round_off, total, paid, payment_mode, ref_no, ref_date, notes, extra, series, period, bill_discount, bill_discount_pct, due_date, source_id`
   return db.transaction(() => {
     let id = d.id
     if (id) {
-      db.run(`UPDATE vouchers SET type=?, number=?, seq=?, fy=?, date=?, party_id=?, party_snapshot=?, place_of_supply=?,
-        reverse_charge=?, tax_mode=?, taxable=?, cgst=?, sgst=?, igst=?, cess=?, round_off=?, total=?, paid=?, payment_mode=?,
-        ref_no=?, ref_date=?, notes=?, extra=?, updated_at=datetime('now') WHERE id=?`, [...head, id])
+      db.run(`UPDATE vouchers SET ${COLS.split(',').map((c) => `${c.trim()} = ?`).join(', ')}, updated_at = datetime('now') WHERE id = ?`, [...head, id])
       db.run('DELETE FROM voucher_lines WHERE voucher_id = ?', [id])
       db.audit('update', 'voucher', id, { number, total: totals.total })
     } else {
-      id = db.run(`INSERT INTO vouchers(type, number, seq, fy, date, party_id, party_snapshot, place_of_supply, reverse_charge,
-        tax_mode, taxable, cgst, sgst, igst, cess, round_off, total, paid, payment_mode, ref_no, ref_date, notes, extra)
-        VALUES(${head.map(() => '?').join(',')})`, head)
+      id = db.run(`INSERT INTO vouchers(${COLS}) VALUES(${head.map(() => '?').join(',')})`, head)
       db.audit('create', 'voucher', id, { number, total: totals.total })
     }
     for (const l of lines) {
-      db.run(`INSERT INTO voucher_lines(voucher_id, item_id, description, hsn, unit, qty, rate, discount_pct, price_incl_tax,
-        gst_rate, cess_rate, taxable, cgst, sgst, igst, cess, amount) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      [id, l.item_id, l.description, l.hsn || null, l.unit || null, l.qty, l.rate, l.discount_pct, l.price_incl_tax ? 1 : 0,
-        l.gst_rate, l.cess_rate, l.taxable, l.cgst, l.sgst, l.igst, l.cess, l.amount])
+      db.run(`INSERT INTO voucher_lines(voucher_id, kind, item_id, description, hsn, unit, qty, rate, discount_pct, price_incl_tax,
+        gst_rate, cess_rate, gross, taxable, cgst, sgst, igst, cess, amount, mrp, source_line_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [id, l.kind, l.item_id, l.description, l.hsn || null, l.unit || null, l.qty, l.rate, l.discount_pct, l.price_incl_tax ? 1 : 0,
+        l.gst_rate, l.cess_rate, l.gross, l.taxable, l.cgst, l.sgst, l.igst, l.cess, l.amount, l.mrp ?? null, l.source_line_id ?? null])
     }
     return id
   })
@@ -237,12 +290,28 @@ export function getVoucher(db: FirmDb, id: number) {
   return { ...v, lines }
 }
 
-export function listVouchers(db: FirmDb, types: VoucherType[], q = '', limit = 200) {
+export function listVouchers(db: FirmDb, types: VoucherType[], q = '', limit = 200, partyId?: number) {
   const params: SqlValue[] = [...types]
   let where = `type IN (${types.map(() => '?').join(',')})`
   if (q) { where += ` AND (number LIKE ? OR json_extract(party_snapshot,'$.name') LIKE ?)`; params.push(`%${q}%`, `%${q}%`) }
+  if (partyId) { where += ' AND party_id = ?'; params.push(partyId) }
   return db.all<Voucher & { party_name: string | null }>(`SELECT *, json_extract(party_snapshot,'$.name') AS party_name
     FROM vouchers WHERE ${where} ORDER BY date DESC, id DESC LIMIT ${limit}`, params)
+}
+
+/** Quantity already returned against each line of an invoice. */
+export function returnedQty(db: FirmDb, sourceId: number, excludeId?: number): Map<number, number> {
+  const rows = db.all<{ lid: number; q: number }>(`SELECT l.source_line_id AS lid, SUM(l.qty) AS q FROM voucher_lines l JOIN vouchers v ON v.id = l.voucher_id
+    WHERE v.source_id = ? AND v.status = 'active' AND v.type IN ('sale_return','purchase_return') AND v.id != ? AND l.source_line_id IS NOT NULL GROUP BY l.source_line_id`,
+  [sourceId, excludeId ?? -1])
+  return new Map(rows.map((r) => [r.lid, r.q]))
+}
+
+/** Last rate charged to (or paid to) this party for an item. */
+export function lastRate(db: FirmDb, partyId: number, itemId: number, types: VoucherType[]) {
+  return db.get<{ rate: number; date: string }>(`SELECT l.rate, v.date FROM voucher_lines l JOIN vouchers v ON v.id = l.voucher_id
+    WHERE v.party_id = ? AND l.item_id = ? AND v.status = 'active' AND v.type IN (${types.map(() => '?').join(',')}) ORDER BY v.date DESC, v.id DESC LIMIT 1`,
+  [partyId, itemId, ...types])
 }
 
 /* ---------- glance figures ---------- */

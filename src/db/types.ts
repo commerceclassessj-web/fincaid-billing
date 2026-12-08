@@ -1,4 +1,5 @@
-export type GstType = 'regular' | 'composition'
+import type { LayoutBlock } from '../templates/layout'
+export type GstType = 'regular' | 'composition' | 'unregistered'
 export type TemplateId = 'classic' | 'modern' | 'minimal' | 'compact' | 'thermal3' | 'thermal2'
 export type VoucherType = 'sale' | 'purchase' | 'sale_return' | 'purchase_return' | 'quotation' | 'proforma' | 'challan'
 
@@ -19,6 +20,7 @@ export interface FirmProfile {
   hsnDigits: 4 | 6
   businessType: 'goods' | 'services' | 'both'
   trackStock: boolean
+  showReverseCharge: boolean
   logo: string       // data URL
   signature: string  // data URL
   bank: BankDetails
@@ -33,6 +35,7 @@ export interface InvoiceSettings {
     mrp: boolean; prevBalance: boolean; copyLabel: boolean; signature: boolean; logo: boolean
   }
   customFields: string[]   // e.g. Vehicle No, Transporter, PO No
+  layout?: LayoutBlock[]   // A4 Classic block order and widths
 }
 
 export interface NumberingRule { prefix: string; padding: number }
@@ -77,7 +80,11 @@ export interface Item {
 
 export interface VoucherLine {
   id?: number
+  kind: 'item' | 'charge'
   item_id: number | null
+  mrp: number | null
+  gross: number
+  source_line_id?: number | null
   description: string
   hsn: string
   unit: string
@@ -121,6 +128,12 @@ export interface Voucher {
   ref_date: string | null
   notes: string | null
   extra: string | null
+  series: string
+  period: string | null
+  bill_discount: number
+  bill_discount_pct: number
+  due_date: string | null
+  source_id: number | null
 }
 
 export interface PartySnapshot {

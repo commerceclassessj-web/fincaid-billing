@@ -9,7 +9,7 @@ import { dataUrlToBlob, download, nodeToPdf, nodeToPng, printWithPage, safeName,
 import { money } from '../lib/gst'
 import { useFirm } from '../state/app'
 import { DocRenderer } from '../templates/Templates'
-import { upiLink, type DocData } from '../templates/doc'
+import { docTitle, upiLink, type DocData } from '../templates/doc'
 import { TEMPLATE_LIST, templateInfo } from '../templates/list'
 import { statusChip } from './Sales'
 
@@ -93,10 +93,16 @@ export default function VoucherView() {
 
   return (
     <>
-      <TopBar title={`${VOUCHER_LABEL[v.type]} ${v.number}`} sub={<>{party.name} · {money(v.total)} {statusChip(v)}</>}
+      <TopBar title={`${docTitle(data)} ${v.number}`} sub={<>{party.name} · {money(v.total)} {statusChip(v)}</>}
         right={v.status === 'active' ? <Link className="btn small" to={`/voucher/${v.id}/edit`}><Icon name="edit" size={16} /> Edit</Link> : undefined} />
       <div className="page" style={{ paddingBottom: 140 }}>
         {justSaved && <div className="banner info no-print">Saved. Tap Share PDF or Share image below to send it.</div>}
+        {(v.type === 'quotation' || v.type === 'proforma' || v.type === 'challan') && v.status === 'active' && (() => {
+          const done = db.get<{ id: number; number: string }>("SELECT id, number FROM vouchers WHERE source_id = ? AND type = 'sale' AND status = 'active' LIMIT 1", [v.id])
+          return done
+            ? <div className="banner info no-print">Converted to invoice <Link className="link" to={`/voucher/${done.id}`}>{done.number}</Link></div>
+            : <Link className="btn primary no-print" to={`/voucher/new/sale?from=${v.id}`}><Icon name="file" size={18} /> Convert to tax invoice</Link>
+        })()}
         <div className="row no-print" style={{ flexWrap: 'wrap' }}>
           <select className="input" style={{ width: 'auto', minHeight: 40 }} value={template} onChange={(e) => setTemplate(e.target.value as TemplateId)} aria-label="Template">
             {TEMPLATE_LIST.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -121,7 +127,6 @@ export default function VoucherView() {
         <div className="card no-print">
           <h2>More actions</h2>
           <div className="grid2">
-            {(v.type === 'quotation' || v.type === 'proforma' || v.type === 'challan') && <Link className="btn" to={`/voucher/new/sale?from=${v.id}`}>Convert to invoice</Link>}
             {v.type === 'sale' && <Link className="btn" to={`/voucher/new/sale_return?from=${v.id}`}>Sales return</Link>}
             {v.type === 'purchase' && <Link className="btn" to={`/voucher/new/purchase_return?from=${v.id}`}>Purchase return</Link>}
             <Link className="btn" to={`/voucher/new/${v.type}?from=${v.id}`}>Duplicate</Link>

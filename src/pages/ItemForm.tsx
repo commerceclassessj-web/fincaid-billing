@@ -63,25 +63,27 @@ export default function ItemForm() {
     <>
       <TopBar title={existing ? 'Edit item' : 'New item'} />
       <div className="page" style={{ paddingBottom: 120 }}>
-        <Seg value={it.kind} onChange={(v) => set({ kind: v, unit: v === 'service' ? 'OTH' : it.unit })} options={[{ v: 'goods', l: 'Goods' }, { v: 'service', l: 'Service' }]} />
         <div className="card form">
+          <Field label="This is a" hint={it.kind === 'service' ? 'Service: uses SAC code, no stock is kept' : 'Goods: uses HSN code, stock can be tracked'}>
+            <Seg value={it.kind} onChange={(v) => set({ kind: v, unit: v === 'service' ? 'OTH' : it.unit === 'OTH' ? 'PCS' : it.unit, track_stock: v === 'service' ? 0 : it.track_stock })} options={[{ v: 'goods', l: 'Goods / product' }, { v: 'service', l: 'Service' }]} />
+          </Field>
           <Field label="Item name *"><input value={it.name} onChange={(e) => set({ name: e.target.value })} /></Field>
           <div className="grid2">
-            <Field label={it.kind === 'service' ? 'SAC' : 'HSN'} hint={`Use at least ${profile.hsnDigits} digits`}><input value={it.hsn ?? ''} inputMode="numeric" maxLength={8} onChange={(e) => set({ hsn: e.target.value.replace(/\D/g, '') })} /></Field>
+            {profile.gstType !== 'unregistered' && <Field label={it.kind === 'service' ? 'SAC' : 'HSN'} hint={`Use at least ${profile.hsnDigits} digits`}><input value={it.hsn ?? ''} inputMode="numeric" maxLength={8} onChange={(e) => set({ hsn: e.target.value.replace(/\D/g, '') })} /></Field>}
             <Field label="Unit"><select value={it.unit} onChange={(e) => set({ unit: e.target.value })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></Field>
           </div>
-          <div className="grid2">
+          {profile.gstType !== 'unregistered' && <div className="grid2">
             <Field label="GST rate"><select value={it.gst_rate} onChange={(e) => set({ gst_rate: Number(e.target.value) })}>{GST_RATES.map((r) => <option key={r} value={r}>{r}%{[12, 28].includes(r) ? ' (old slab)' : ''}</option>)}</select></Field>
             <Field label="Cess %"><NumInput className="input" value={it.cess_rate} onChange={(n) => set({ cess_rate: n })} /></Field>
-          </div>
+          </div>}
         </div>
         <div className="card form">
           <div className="grid2">
             <Field label="Sale price"><NumInput className="input" value={it.sale_price} onChange={(n) => set({ sale_price: n })} /></Field>
             <Field label="Purchase price"><NumInput className="input" value={it.purchase_price} onChange={(n) => set({ purchase_price: n })} /></Field>
           </div>
-          <Toggle label="Prices include GST" checked={!!it.price_incl_tax} onChange={(v) => set({ price_incl_tax: v ? 1 : 0 })} />
-          <Field label="MRP (optional)"><NumInput className="input" value={it.mrp ?? 0} onChange={(n) => set({ mrp: n || null })} /></Field>
+          {profile.gstType !== 'unregistered' && <Toggle label="Prices include GST" checked={!!it.price_incl_tax} onChange={(v) => set({ price_incl_tax: v ? 1 : 0 })} />}
+          <Field label="MRP / list price (optional)" hint="Can be printed as a column on invoices (Invoice design)"><NumInput className="input" value={it.mrp ?? 0} onChange={(n) => set({ mrp: n || null })} /></Field>
         </div>
         {it.kind === 'goods' && (
           <div className="card form">

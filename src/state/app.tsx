@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { FirmDb } from '../db/firmDb'
-import { getProfile, saveInvoiceSettings, saveNumbering, saveProfile } from '../db/repo'
-import { defaultInvoiceSettings, defaultNumbering } from '../db/defaults'
+import { getProfile, getSeriesMap, saveInvoiceSettings, saveProfile, saveSeriesMap } from '../db/repo'
+import { defaultInvoiceSettings } from '../db/defaults'
+import type { Series } from '../lib/numbering'
 import type { FirmProfile, TemplateId } from '../db/types'
 import { kv } from '../lib/kv'
 
@@ -39,7 +40,7 @@ interface Ctx {
   /** call after any write so screens re-read the database */
   bump: () => void
   switchFirm: (id: string) => Promise<void>
-  createFirm: (p: FirmProfile, opts: { template: TemplateId; prefix: string }) => Promise<string>
+  createFirm: (p: FirmProfile, opts: { template: TemplateId; saleSeries: Series }) => Promise<string>
   refreshProfile: () => void
   renameFirmEntry: (id: string, name: string, gstin: string) => Promise<void>
   install: InstallInfo | null
@@ -127,12 +128,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setVersion((v) => v + 1)
   }, [db, updateSettings])
 
-  const createFirm = useCallback(async (p: FirmProfile, opts: { template: TemplateId; prefix: string }) => {
+  const createFirm = useCallback(async (p: FirmProfile, opts: { template: TemplateId; saleSeries: Series }) => {
     const id = newId()
     const d = await FirmDb.open(id)
     saveProfile(d, p)
     saveInvoiceSettings(d, { ...defaultInvoiceSettings(), template: opts.template, color: THEMES[settings.theme].accent })
-    saveNumbering(d, defaultNumbering(opts.prefix || 'INV'))
+    saveSeriesMap(d, { ...getSeriesMap(d), sale: [opts.saleSeries] })
     await d.flush()
     d.close()
     const list = [...firms, { id, name: p.name, gstin: p.gstin, createdAt: new Date().toISOString() }]

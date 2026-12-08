@@ -14,8 +14,15 @@ export interface DocData {
   upiQr: string | null
 }
 
+export const isUnreg = (d: DocData) => d.profile.gstType === 'unregistered'
+export const itemLines = (d: DocData) => d.lines.filter((l) => (l.kind ?? 'item') === 'item')
+export const chargeLines = (d: DocData) => d.lines.filter((l) => l.kind === 'charge')
+/** Reverse charge line is printed only for regular GST firms. */
+export const showRc = (d: DocData) => d.profile.gstType === 'regular'
+
 export function docTitle(d: DocData): string {
   const v = d.voucher
+  if (isUnreg(d) && (v.type === 'sale' || v.type === 'proforma')) return v.type === 'sale' ? 'Invoice' : 'Proforma Invoice'
   if (v.type === 'sale' && v.tax_mode === 'none') return 'Bill of Supply'
   return VOUCHER_LABEL[v.type]
 }

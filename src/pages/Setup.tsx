@@ -1,12 +1,13 @@
+import { BankFields } from '../components/BankFields'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { BRAND } from '../config/brand'
 import { GstinField } from '../components/GstinField'
 import { Field, Seg, Toggle, toast } from '../components/ui'
 import { defaultProfile } from '../db/defaults'
-import { formatNumber } from '../db/repo'
 import type { FirmProfile, TemplateId } from '../db/types'
-import { checkGstin, fyOf, stateOptions, todayIso } from '../lib/gst'
+import { checkGstin, stateOptions, todayIso } from '../lib/gst'
+import { FORMAT_PRESETS, renderNumber, validateFormat, type Series } from '../lib/numbering'
 import { useApp } from '../state/app'
 import { TEMPLATE_LIST } from '../templates/list'
 
@@ -18,7 +19,7 @@ export default function Setup() {
   const [step, setStep] = useState(0)
   const [p, setP] = useState<FirmProfile>(defaultProfile())
   const [template, setTemplate] = useState<TemplateId>('classic')
-  const [prefix, setPrefix] = useState('INV')
+  const [series, setSeries] = useState<Series>({ id: 'main', name: 'Main', format: '{FY}/{MON}/{SEQ}', padding: 4, reset: 'month' })
   const [busy, setBusy] = useState(false)
   const set = (patch: Partial<FirmProfile>) => setP((x) => ({ ...x, ...patch }))
   const first = firms.length === 0
@@ -42,7 +43,7 @@ export default function Setup() {
       if (p.gstin && !checkGstin(p.gstin).ok) return 'GSTIN is not valid'
       if (!p.stateCode) return 'Select the state'
     }
-    if (step === 3 && !/^[A-Za-z0-9/-]{0,8}$/.test(prefix)) return 'Prefix can have up to 8 letters, digits, / or -'
+    if (step === 3) return validateFormat(series.format, series.padding)
     return null
   }
 
@@ -52,13 +53,13 @@ export default function Setup() {
     if (step < STEPS.length - 1) { setStep(step + 1); return }
     setBusy(true)
     try {
-      await createFirm({ ...p, name: p.name.trim(), legalName: p.legalName.trim() || p.name.trim() }, { template, prefix })
+      const gstType = p.gstin ? (p.gstType === 'unregistered' ? 'regular' : p.gstType) : 'unregistered'
+      await createFirm({ ...p, gstType, name: p.name.trim(), legalName: p.legalName.trim() || p.name.trim() }, { template, saleSeries: series })
       toast('Firm created')
       nav('/', { replace: true })
     } finally { setBusy(false) }
   }
 
-  const fy = fyOf(todayIso()).label
   return (
     <div className="app">
       <div className="page" style={{ paddingBottom: 120 }}>
@@ -102,16 +103,18 @@ export default function Setup() {
 
         {step === 1 && (
           <div className="card form">
-            <Field label="GST registration">
-              <Seg value={p.gstType} onChange={(v) => set({ gstType: v })} options={[{ v: 'regular', l: 'Regular' }, { v: 'composition', l: 'Composition' }]} />
-            </Field>
-            {p.gstType === 'composition' && <div className="banner info">Sales will be made on a Bill of Supply with no GST charged.</div>}
+            {p.gstin ? (
+              <Field label="GST registration">
+                <Seg value={p.gstType === 'composition' ? 'composition' : 'regular'} onChange={(v) => set({ gstType: v })} options={[{ v: 'regular', l: 'Regular' }, { v: 'composition', l: 'Composition' }]} />
+              </Field>
+            ) : <div className="banner info">No GSTIN entered, so this firm is set up as <b>not registered under GST</b>. Bills will have no GST and no GST details.</div>}
+            {p.gstin && p.gstType === 'composition' && <div className="banner info">Sales will be made on a Bill of Supply with no GST charged.</div>}
             <Field label="You sell">
               <Seg value={p.businessType} onChange={(v) => set({ businessType: v })} options={[{ v: 'goods', l: 'Goods' }, { v: 'services', l: 'Services' }, { v: 'both', l: 'Both' }]} />
             </Field>
-            <Field label="HSN digits on invoices" hint="4 digits if turnover is up to ₹5 crore, 6 digits above that">
+            {p.gstin && <Field label="HSN digits on invoices" hint="4 digits if turnover is up to ₹5 crore, 6 digits above that">
               <Seg value={String(p.hsnDigits) as '4' | '6'} onChange={(v) => set({ hsnDigits: Number(v) as 4 | 6 })} options={[{ v: '4', l: '4 digits' }, { v: '6', l: '6 digits' }]} />
-            </Field>
+            </Field>}
             <Toggle label="Track stock" sub="Stock goes up on purchase and down on sale" checked={p.trackStock} onChange={(v) => set({ trackStock: v })} />
           </div>
         )}
@@ -134,26 +137,11 @@ export default function Setup() {
           </div>
         )}
 
-        {step === 3 && (
-          <div className="card form">
-            <Field label="Invoice prefix" hint="Financial year is added automatically and restarts every 1 April">
-              <input value={prefix} maxLength={8} onChange={(e) => setPrefix(e.target.value.toUpperCase())} />
-            </Field>
-            <div className="banner info">First invoice: <b>{formatNumber({ prefix: `${prefix}/{FY}/`, padding: 4 }, fy, 1)}</b></div>
-            <p className="small muted" style={{ margin: 0 }}>Numbers are automatic, but you can type a different number on any invoice and skip numbers to fill in later.</p>
-          </div>
-        )}
+        {step === 3 && <SeriesEditor value={series} onChange={setSeries} />}
 
         {step === 4 && (
           <div className="card form">
-            <div className="grid2">
-              <Field label="Bank name"><input value={p.bank.bankName} onChange={(e) => set({ bank: { ...p.bank, bankName: e.target.value } })} /></Field>
-              <Field label="Branch"><input value={p.bank.branch} onChange={(e) => set({ bank: { ...p.bank, branch: e.target.value } })} /></Field>
-            </div>
-            <div className="grid2">
-              <Field label="Account number"><input value={p.bank.account} inputMode="numeric" onChange={(e) => set({ bank: { ...p.bank, account: e.target.value } })} /></Field>
-              <Field label="IFSC"><input value={p.bank.ifsc} onChange={(e) => set({ bank: { ...p.bank, ifsc: e.target.value.toUpperCase() } })} /></Field>
-            </div>
+            <BankFields bank={p.bank} onChange={(b) => set({ bank: b })} />
             <Field label="UPI ID" hint="A payment QR code is printed on invoices"><input value={p.bank.upi} onChange={(e) => set({ bank: { ...p.bank, upi: e.target.value } })} placeholder="name@bank" /></Field>
             <Field label="Terms and conditions"><textarea rows={4} value={p.terms} onChange={(e) => set({ terms: e.target.value })} /></Field>
           </div>
@@ -166,6 +154,35 @@ export default function Setup() {
           {step < STEPS.length - 1 ? `Next: ${STEPS[step + 1]}` : 'Finish setup'}
         </button>
       </div>
+    </div>
+  )
+}
+
+export function SeriesEditor({ value, onChange }: { value: Series; onChange: (s: Series) => void }) {
+  const err = validateFormat(value.format, value.padding)
+  const sample = renderNumber(value, todayIso(), 1)
+  const isPreset = FORMAT_PRESETS.some((f) => f.format === value.format)
+  return (
+    <div className="card form">
+      <div className="field"><span>Choose a format</span>
+        <div className="list" style={{ border: '1px solid var(--line)' }}>
+          {FORMAT_PRESETS.map((f) => (
+            <button type="button" key={f.format} className="list-row" onClick={() => onChange({ ...value, format: f.format, reset: f.reset })}
+              style={{ background: value.format === f.format ? 'var(--accent-soft)' : undefined }}>
+              <div className="grow"><div className="t">{renderNumber({ format: f.format, padding: value.padding }, todayIso(), 1)}</div><div className="s">{f.label}</div></div>
+              {value.format === f.format && <span className="chip ok">Selected</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+      <Field label={isPreset ? 'Or type your own' : 'Your format'} hint="Codes: {FY} 2026-27 · {FY2} 26-27 · {YYYY} · {MON} DEC · {MM} 12 · {SEQ} running number. Add any prefix or suffix.">
+        <input value={value.format} onChange={(e) => onChange({ ...value, format: e.target.value.toUpperCase().replace('{SEQ}', '{SEQ}') })} />
+      </Field>
+      <div className="grid2">
+        <Field label="Digits in number"><select value={value.padding} onChange={(e) => onChange({ ...value, padding: Number(e.target.value) })}>{[1, 2, 3, 4, 5].map((x) => <option key={x}>{x}</option>)}</select></Field>
+        <Field label="Restart numbering"><select value={value.reset} onChange={(e) => onChange({ ...value, reset: e.target.value as Series['reset'] })}><option value="month">Every month</option><option value="fy">Every financial year</option></select></Field>
+      </div>
+      <div className={`banner ${err ? 'bad' : 'info'}`}>{err ?? <>First number: <b>{sample}</b> ({sample.length} of 16 characters)</>}</div>
     </div>
   )
 }

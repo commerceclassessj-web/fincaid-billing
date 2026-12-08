@@ -76,3 +76,20 @@ export const MIGRATIONS: string[] = [
   );
   `,
 ]
+
+// v2: invoice series, bill discount, other charges, due date
+MIGRATIONS.push(`
+  ALTER TABLE vouchers ADD COLUMN series TEXT NOT NULL DEFAULT 'main';
+  ALTER TABLE vouchers ADD COLUMN period TEXT;
+  ALTER TABLE vouchers ADD COLUMN bill_discount REAL NOT NULL DEFAULT 0;
+  ALTER TABLE vouchers ADD COLUMN bill_discount_pct REAL NOT NULL DEFAULT 0;
+  ALTER TABLE vouchers ADD COLUMN due_date TEXT;
+  ALTER TABLE vouchers ADD COLUMN source_id INTEGER;
+  ALTER TABLE voucher_lines ADD COLUMN kind TEXT NOT NULL DEFAULT 'item';
+  ALTER TABLE voucher_lines ADD COLUMN gross REAL NOT NULL DEFAULT 0;
+  ALTER TABLE voucher_lines ADD COLUMN mrp REAL;
+  ALTER TABLE voucher_lines ADD COLUMN source_line_id INTEGER;
+  UPDATE vouchers SET period = fy;
+  UPDATE voucher_lines SET gross = taxable;
+  CREATE INDEX ix_vouchers_series ON vouchers(type, series, period, seq);
+`)

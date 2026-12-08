@@ -1,7 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { BRAND } from '../config/brand'
 import { amountInWords, fmt, fmtDate, stateLabel } from '../lib/gst'
-import { docTitle, extraFields, hsnSummary, type DocData } from './doc'
+import { layoutRows, normLayout, type BlockId } from './layout'
+import { chargeLines, docTitle, extraFields, hsnSummary, isUnreg, itemLines, showRc, type DocData } from './doc'
 
 const ink = '#0F172A'
 const line = '#334155'
@@ -23,7 +24,14 @@ const partyLines = (d: DocData) => {
 
 function Totals({ d, big }: { d: DocData; big?: boolean }) {
   const v = d.voucher
-  const rows: [string, number][] = [['Taxable value', v.taxable]]
+  const rows: [string, number][] = []
+  const ch = chargeLines(d)
+  if (v.bill_discount || ch.length) {
+    rows.push(['Items total', itemLines(d).reduce((a, l) => a + (l.gross ?? l.taxable), 0)])
+    if (v.bill_discount) rows.push([`Less discount${v.bill_discount_pct ? ` ${v.bill_discount_pct}%` : ''}`, -v.bill_discount])
+    for (const c of ch) rows.push([c.description + (c.gst_rate && v.tax_mode !== 'none' ? ` (GST ${c.gst_rate}%)` : ''), c.taxable])
+  }
+  rows.push([v.tax_mode === 'none' ? 'Sub total' : 'Taxable value', v.taxable])
   if (v.cgst) rows.push(['CGST', v.cgst])
   if (v.sgst) rows.push(['SGST', v.sgst])
   if (v.igst) rows.push(['IGST', v.igst])
@@ -41,7 +49,8 @@ function Totals({ d, big }: { d: DocData; big?: boolean }) {
           <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}><span>Total due</span><span>₹ {fmt(d.prevBalance + v.total - v.paid)}</span></div>
         </>
       )}
-      {v.paid > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Received ({v.payment_mode})</span><span>{fmt(v.paid)}</span></div>}
+      {v.paid > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{v.type === 'purchase' ? 'Paid' : 'Received'} ({v.payment_mode})</span><span>{fmt(v.paid)}</span></div>}
+      {v.paid > 0 && v.paid < v.total && <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}><span>Balance</span><span>{fmt(v.total - v.paid)}</span></div>}
     </div>
   )
 }
@@ -72,20 +81,28 @@ export function ClassicDoc({ d, a5 = false }: { d: DocData; a5?: boolean }) {
   const cell: CSSProperties = { border: `1px solid ${line}`, padding: a5 ? '3px 4px' : '5px 6px', verticalAlign: 'top', fontSize: fs }
   const th: CSSProperties = { ...cell, background: '#F1F5F9', fontWeight: 700, textAlign: 'left' }
   const num: CSSProperties = { ...cell, textAlign: 'right' }
-  const showHsn = st.show.hsn
-  const showDisc = st.show.discount && d.lines.some((l) => l.discount_pct)
+  const unreg = isUnreg(d)
+  const items = itemLines(d)
+  const showHsn = st.show.hsn && !unreg
+  const showDisc = st.show.discount && items.some((l) => l.discount_pct)
+  const showMrp = st.show.mrp && items.some((l) => l.mrp)
   const intra = v.tax_mode === 'intra'
   const noTax = v.tax_mode === 'none'
+  const split = !noTax && !v.bill_discount   // per-line tax columns only when no bill-level discount
   const extras = extraFields(v)
-  return (
-    <div style={{ width: W, minHeight: a5 ? 794 : 1123, padding: a5 ? 20 : 36, background: '#fff', color: ink, fontFamily: 'Inter, system-ui, sans-serif', fontSize: fs, position: 'relative', boxSizing: 'border-box' }}>
-      <div style={{ border: `1.5px solid ${line}` }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 10px', borderBottom: `1px solid ${line}`, fontSize: fs - 1 }}>
+  const pad = '6px 10px'
+  const hsnRows = !noTax && !a5 ? hsnSummary(d.lines) : []
+
+  const block = (id: BlockId): ReactNode => {
+    switch (id) {
+      case 'title': return (
+        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 10px', fontSize: fs - 1 }}>
           <span>{p.gstin ? <>GSTIN: <b>{p.gstin}</b></> : ''}</span>
           <b style={{ fontSize: fs + 2, letterSpacing: 1 }}>{docTitle(d).toUpperCase()}</b>
           <span>{st.show.copyLabel ? d.copyLabel : ''}</span>
-        </div>
-        <div style={{ display: 'flex', gap: 14, alignItems: 'center', padding: a5 ? 8 : 12, borderBottom: `1px solid ${line}` }}>
+        </div>)
+      case 'firm': return (
+        <div style={{ display: 'flex', gap: 14, alignItems: 'center', padding: a5 ? 8 : 12 }}>
           {st.show.logo && p.logo ? <img src={p.logo} alt="" style={{ width: a5 ? 48 : 64, height: a5 ? 48 : 64, objectFit: 'contain' }} /> : <div style={{ width: a5 ? 0 : 64 }} />}
           <div style={{ flex: 1, textAlign: 'center' }}>
             <div style={{ fontSize: a5 ? 16 : 22, fontWeight: 800 }}>{p.name.toUpperCase()}</div>
@@ -93,88 +110,113 @@ export function ClassicDoc({ d, a5 = false }: { d: DocData; a5?: boolean }) {
             <div>{[p.phone && `Ph: ${p.phone}`, p.email, p.pan && `PAN ${p.pan}`].filter(Boolean).join(' · ')}</div>
           </div>
           <div style={{ width: a5 ? 0 : 64 }} />
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', borderBottom: `1px solid ${line}` }}>
-          <div style={{ padding: '6px 10px', borderRight: `1px solid ${line}`, lineHeight: 1.6 }}>
-            {docTitle(d)} No: <b>{v.number}</b><br />Date: <b>{fmtDate(v.date)}</b><br />Reverse charge: {v.reverse_charge ? 'Yes' : 'No'}
-            {v.ref_no && <><br />{v.type === 'purchase' ? 'Supplier bill' : 'Against'}: {v.ref_no}{v.ref_date ? ` dt ${fmtDate(v.ref_date)}` : ''}</>}
-          </div>
-          <div style={{ padding: '6px 10px', lineHeight: 1.6 }}>
-            Place of supply: <b>{stateLabel(v.place_of_supply)}</b>
+        </div>)
+      case 'docinfo': return (
+        <div style={{ padding: pad, lineHeight: 1.6 }}>
+          {docTitle(d)} No: <b>{v.number}</b><br />Date: <b>{fmtDate(v.date)}</b>
+          {v.due_date && <><br />Due date: <b>{fmtDate(v.due_date)}</b></>}
+          {showRc(d) && <><br />Reverse charge: {v.reverse_charge ? 'Yes' : 'No'}</>}
+          {v.ref_no && <><br />{v.type === 'purchase' ? 'Supplier bill' : 'Against'}: {v.ref_no}{v.ref_date ? ` dt ${fmtDate(v.ref_date)}` : ''}</>}
+        </div>)
+      case 'supply':
+        if (unreg && !extras.length) return null
+        return (
+          <div style={{ padding: pad, lineHeight: 1.6 }}>
+            {!unreg && <>Place of supply: <b>{stateLabel(v.place_of_supply)}</b></>}
             {extras.map(([k, x]) => <div key={k}>{k}: {x}</div>)}
-          </div>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', borderBottom: `1px solid ${line}` }}>
-          <div style={{ padding: '6px 10px', borderRight: `1px solid ${line}`, lineHeight: 1.5 }}>
-            <b style={{ fontSize: fs - 1, color: '#475569' }}>{v.type === 'purchase' ? 'SUPPLIER' : 'BILL TO'}</b><br />
-            <b style={{ fontSize: fs + 1 }}>{d.party.name}</b>
-            {partyLines(d).map((x, i) => <div key={i} style={{ whiteSpace: 'pre-line' }}>{x}</div>)}
-          </div>
-          <div style={{ padding: '6px 10px', lineHeight: 1.5 }}>
-            <b style={{ fontSize: fs - 1, color: '#475569' }}>SHIP TO</b><br />
-            {d.party.ship_address ? <><b>{d.party.ship_name || d.party.name}</b><div style={{ whiteSpace: 'pre-line' }}>{d.party.ship_address}</div></> : 'Same as billing address'}
-          </div>
-        </div>
-        <table style={{ width: 'calc(100% + 2px)', borderCollapse: 'collapse', margin: '-1px 0 0 -1px' }}>
+          </div>)
+      case 'billto': return (
+        <div style={{ padding: pad, lineHeight: 1.5 }}>
+          <b style={{ fontSize: fs - 1, color: '#475569' }}>{v.type === 'purchase' ? 'SUPPLIER' : 'BILL TO'}</b><br />
+          <b style={{ fontSize: fs + 1 }}>{d.party.name}</b>
+          {partyLines(d).map((x, i) => <div key={i} style={{ whiteSpace: 'pre-line' }}>{x}</div>)}
+        </div>)
+      case 'shipto': return (
+        <div style={{ padding: pad, lineHeight: 1.5 }}>
+          <b style={{ fontSize: fs - 1, color: '#475569' }}>SHIP TO</b><br />
+          {d.party.ship_address ? <><b>{d.party.ship_name || d.party.name}</b><div style={{ whiteSpace: 'pre-line' }}>{d.party.ship_address}</div></> : 'Same as billing address'}
+        </div>)
+      case 'items': return (
+        <table style={{ width: 'calc(100% + 2px)', borderCollapse: 'collapse', margin: '-1px -1px -1px -1px' }}>
           <thead>
             <tr>
               <th style={th}>#</th><th style={{ ...th, width: '32%' }}>Description</th>
               {showHsn && <th style={th}>HSN/SAC</th>}
+              {showMrp && <th style={num}>MRP</th>}
               <th style={num}>Qty</th><th style={num}>Rate</th>
               {showDisc && <th style={num}>Disc%</th>}
-              <th style={num}>Taxable</th>
+              {split && <th style={num}>Taxable</th>}
               {!noTax && <th style={num}>GST%</th>}
-              {!noTax && (intra ? <><th style={num}>CGST</th><th style={num}>SGST</th></> : <th style={num}>IGST</th>)}
+              {split && (intra ? <><th style={num}>CGST</th><th style={num}>SGST</th></> : <th style={num}>IGST</th>)}
               <th style={num}>Amount</th>
             </tr>
           </thead>
           <tbody>
-            {d.lines.map((l, i) => (
+            {items.map((l, i) => (
               <tr key={i}>
                 <td style={cell}>{i + 1}</td><td style={cell}>{l.description}</td>
                 {showHsn && <td style={cell}>{l.hsn}</td>}
+                {showMrp && <td style={num}>{l.mrp ? fmt(l.mrp) : ''}</td>}
                 <td style={num}>{l.qty} {l.unit}</td><td style={num}>{fmt(l.rate)}</td>
                 {showDisc && <td style={num}>{l.discount_pct || ''}</td>}
-                <td style={num}>{fmt(l.taxable)}</td>
+                {split && <td style={num}>{fmt(l.taxable)}</td>}
                 {!noTax && <td style={num}>{l.gst_rate}%</td>}
-                {!noTax && (intra ? <><td style={num}>{fmt(l.cgst)}</td><td style={num}>{fmt(l.sgst)}</td></> : <td style={num}>{fmt(l.igst)}</td>)}
-                <td style={num}>{fmt(l.amount)}</td>
+                {split && (intra ? <><td style={num}>{fmt(l.cgst)}</td><td style={num}>{fmt(l.sgst)}</td></> : <td style={num}>{fmt(l.igst)}</td>)}
+                <td style={num}>{fmt(split ? l.amount : (l.gross ?? l.taxable))}</td>
               </tr>
             ))}
-            <tr><td style={{ ...cell, height: Math.max(20, (a5 ? 160 : 260) - d.lines.length * 24) }} colSpan={20} /></tr>
+            <tr><td style={{ ...cell, height: Math.max(20, (a5 ? 160 : 260) - items.length * 24) }} colSpan={20} /></tr>
           </tbody>
-        </table>
-        {!noTax && !a5 && hsnSummary(d.lines).length > 0 && (
-          <table style={{ width: 'calc(100% + 2px)', borderCollapse: 'collapse', margin: '-1px 0 0 -1px' }}>
+        </table>)
+      case 'hsn':
+        if (!hsnRows.length) return null
+        return (
+          <table style={{ width: 'calc(100% + 2px)', borderCollapse: 'collapse', margin: '-1px -1px -1px -1px' }}>
             <thead><tr><th style={th}>HSN/SAC</th><th style={num}>Taxable</th><th style={num}>Rate</th>{intra ? <><th style={num}>CGST</th><th style={num}>SGST</th></> : <th style={num}>IGST</th>}<th style={num}>Total tax</th></tr></thead>
             <tbody>
-              {hsnSummary(d.lines).map((h) => (
+              {hsnRows.map((h) => (
                 <tr key={h.hsn + h.rate}><td style={cell}>{h.hsn}</td><td style={num}>{fmt(h.taxable)}</td><td style={num}>{h.rate}%</td>
                   {intra ? <><td style={num}>{fmt(h.cgst)}</td><td style={num}>{fmt(h.sgst)}</td></> : <td style={num}>{fmt(h.igst)}</td>}
                   <td style={num}>{fmt(h.cgst + h.sgst + h.igst)}</td></tr>
               ))}
             </tbody>
-          </table>
-        )}
-        <div style={{ display: 'grid', gridTemplateColumns: '3fr 2fr', borderTop: `1px solid ${line}` }}>
-          <div style={{ padding: '6px 10px', borderRight: `1px solid ${line}`, lineHeight: 1.6 }}>
-            <b>Amount in words:</b> {amountInWords(v.total)}
-            {noTax && v.type === 'sale' && <div style={{ fontSize: fs - 1, marginTop: 4 }}>Composition taxable person, not eligible to collect tax on supplies.</div>}
-            {(v.type === 'sale' || v.type === 'proforma' || v.type === 'quotation') && <BankBlock d={d} compact={a5} />}
-          </div>
-          <div style={{ padding: '6px 10px' }}><Totals d={d} big /></div>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '3fr 2fr', borderTop: `1px solid ${line}` }}>
-          <div style={{ padding: '6px 10px', borderRight: `1px solid ${line}`, fontSize: fs - 1, whiteSpace: 'pre-line', lineHeight: 1.5 }}>
+          </table>)
+      case 'words': return (
+        <div style={{ padding: pad, lineHeight: 1.6 }}>
+          <b>Amount in words:</b> {amountInWords(v.total)}
+          {noTax && v.type === 'sale' && d.profile.gstType === 'composition' && <div style={{ fontSize: fs - 1, marginTop: 4 }}>Composition taxable person, not eligible to collect tax on supplies.</div>}
+          {(v.type === 'sale' || v.type === 'proforma' || v.type === 'quotation') && <BankBlock d={d} compact={a5} />}
+        </div>)
+      case 'totals': return <div style={{ padding: pad }}><Totals d={d} big /></div>
+      case 'terms':
+        if (!(st.show.terms && p.terms) && !v.notes) return null
+        return (
+          <div style={{ padding: pad, fontSize: fs - 1, whiteSpace: 'pre-line', lineHeight: 1.5 }}>
             {st.show.terms && p.terms && <><b style={{ fontSize: fs }}>Terms and conditions</b><br />{p.terms}</>}
             {v.notes && <div style={{ marginTop: 4 }}><b>Note:</b> {v.notes}</div>}
-          </div>
-          <div style={{ padding: '6px 10px', textAlign: 'right', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minHeight: a5 ? 64 : 90 }}>
-            <b>For {p.name.toUpperCase()}</b>
-            {st.show.signature && p.signature && <img src={p.signature} alt="" style={{ height: 40, objectFit: 'contain', alignSelf: 'flex-end' }} />}
-            <span>Authorised Signatory</span>
-          </div>
-        </div>
+          </div>)
+      case 'sign': return (
+        <div style={{ padding: pad, textAlign: 'right', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minHeight: a5 ? 64 : 90, height: '100%', boxSizing: 'border-box' }}>
+          <b>For {p.name.toUpperCase()}</b>
+          {st.show.signature && p.signature && <img src={p.signature} alt="" style={{ height: 40, objectFit: 'contain', alignSelf: 'flex-end' }} />}
+          <span>Authorised Signatory</span>
+        </div>)
+    }
+  }
+
+  const rows = layoutRows(normLayout(st.layout)).map((r) => r.filter((b) => block(b.id) !== null)).filter((r) => r.length)
+  return (
+    <div style={{ width: W, minHeight: a5 ? 794 : 1123, padding: a5 ? 20 : 36, background: '#fff', color: ink, fontFamily: 'Inter, system-ui, sans-serif', fontSize: fs, position: 'relative', boxSizing: 'border-box' }}>
+      <div style={{ border: `1.5px solid ${line}` }}>
+        {rows.map((r, i) => {
+          const last = i === rows.length - 1
+          const wide = r.length === 2 && ['totals', 'sign'].includes(r[1].id) ? '3fr 2fr' : r.length === 2 && ['totals', 'sign'].includes(r[0].id) ? '2fr 3fr' : '1fr 1fr'
+          return (
+            <div key={r.map((b) => b.id).join()} style={{ display: r.length === 2 ? 'grid' : 'block', gridTemplateColumns: wide, borderBottom: last ? undefined : `1px solid ${line}` }}>
+              {r.map((b, k) => <div key={b.id} style={{ borderRight: r.length === 2 && k === 0 ? `1px solid ${line}` : undefined, minWidth: 0 }}>{block(b.id)}</div>)}
+            </div>
+          )
+        })}
       </div>
       <div style={{ textAlign: 'center', fontSize: 9, color: '#64748B', marginTop: 8 }}>This is a computer-generated document · {BRAND.footerLine}</div>
       <Watermark text={d.watermark} />
@@ -187,6 +229,10 @@ export function ClassicDoc({ d, a5 = false }: { d: DocData; a5?: boolean }) {
 export function ModernDoc({ d, mono = false }: { d: DocData; mono?: boolean }) {
   const { profile: p, voucher: v, settings: st } = d
   const accent = mono ? '#0F172A' : st.color
+  const unreg = isUnreg(d)
+  const items = itemLines(d)
+  const showHsn = st.show.hsn && !unreg
+  const showMrp = st.show.mrp && items.some((l) => l.mrp)
   const intra = v.tax_mode === 'intra'
   const noTax = v.tax_mode === 'none'
   const extras = extraFields(v)
@@ -210,22 +256,22 @@ export function ModernDoc({ d, mono = false }: { d: DocData; mono?: boolean }) {
       </div>
       <div style={{ padding: '24px 44px 0', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 24, fontSize: 12, lineHeight: 1.6 }}>
         <div>{label(v.type === 'purchase' ? 'SUPPLIER' : 'BILLED TO')}<b style={{ fontSize: 14 }}>{d.party.name}</b>{partyLines(d).map((x, i) => <div key={i} style={{ whiteSpace: 'pre-line' }}>{x}</div>)}</div>
-        <div>{label('DOCUMENT')}No. <b>{v.number}</b><br />Date {fmtDate(v.date)}{v.ref_no && <><br />Ref {v.ref_no}</>}</div>
-        <div>{label('SUPPLY')}Place: {stateLabel(v.place_of_supply)}<br />Reverse charge: {v.reverse_charge ? 'Yes' : 'No'}{extras.map(([k, x]) => <div key={k}>{k}: {x}</div>)}</div>
+        <div>{label('DOCUMENT')}No. <b>{v.number}</b><br />Date {fmtDate(v.date)}{v.due_date && <><br />Due {fmtDate(v.due_date)}</>}{v.ref_no && <><br />{v.type === 'purchase' ? 'Supplier bill' : 'Ref'} {v.ref_no}{v.ref_date ? ` dt ${fmtDate(v.ref_date)}` : ''}</>}</div>
+        <div>{label(unreg ? 'DETAILS' : 'SUPPLY')}{!unreg && <>Place: {stateLabel(v.place_of_supply)}</>}{showRc(d) && <><br />Reverse charge: {v.reverse_charge ? 'Yes' : 'No'}</>}{extras.map(([k, x]) => <div key={k}>{k}: {x}</div>)}</div>
       </div>
       <table style={{ margin: '22px 44px 0', width: 'calc(100% - 88px)', borderCollapse: 'collapse' }}>
         <thead>
           <tr style={{ background: mono ? '#fff' : accent }}>
-            <th style={th}>#</th><th style={th}>ITEM</th>{st.show.hsn && <th style={th}>HSN</th>}<th style={th}>QTY</th><th style={th}>RATE</th>
+            <th style={th}>#</th><th style={th}>ITEM</th>{showHsn && <th style={th}>HSN</th>}{showMrp && <th style={th}>MRP</th>}<th style={th}>QTY</th><th style={th}>RATE</th>
             {!noTax && <th style={th}>GST</th>}<th style={{ ...th, textAlign: 'right' }}>AMOUNT</th>
           </tr>
         </thead>
         <tbody>
-          {d.lines.map((l, i) => (
+          {items.map((l, i) => (
             <tr key={i}>
               <td style={td}>{i + 1}</td><td style={td}><b>{l.description}</b>{l.discount_pct ? <div style={{ fontSize: 10, color: '#64748B' }}>Discount {l.discount_pct}%</div> : null}</td>
-              {st.show.hsn && <td style={td}>{l.hsn}</td>}<td style={td}>{l.qty} {l.unit}</td><td style={td}>{fmt(l.rate)}</td>
-              {!noTax && <td style={td}>{l.gst_rate}%</td>}<td style={{ ...td, textAlign: 'right', fontWeight: 700 }}>{fmt(l.amount)}</td>
+              {showHsn && <td style={td}>{l.hsn}</td>}{showMrp && <td style={td}>{l.mrp ? fmt(l.mrp) : ''}</td>}<td style={td}>{l.qty} {l.unit}</td><td style={td}>{fmt(l.rate)}</td>
+              {!noTax && <td style={td}>{l.gst_rate}%</td>}<td style={{ ...td, textAlign: 'right', fontWeight: 700 }}>{fmt(v.bill_discount ? (l.gross ?? l.taxable) : l.amount)}</td>
             </tr>
           ))}
         </tbody>
@@ -234,7 +280,7 @@ export function ModernDoc({ d, mono = false }: { d: DocData; mono?: boolean }) {
         <div style={{ flex: 1, lineHeight: 1.6 }}>
           {(v.type === 'sale' || v.type === 'proforma' || v.type === 'quotation') && <div style={{ background: '#F8FAFC', borderRadius: 12, padding: 12 }}><BankBlock d={d} /></div>}
           <div style={{ marginTop: 10, color: '#475569' }}>{amountInWords(v.total)}</div>
-          {noTax && v.type === 'sale' && <div style={{ fontSize: 11, marginTop: 4 }}>Composition taxable person, not eligible to collect tax on supplies.</div>}
+          {noTax && v.type === 'sale' && d.profile.gstType === 'composition' && <div style={{ fontSize: 11, marginTop: 4 }}>Composition taxable person, not eligible to collect tax on supplies.</div>}
           {!noTax && <div style={{ fontSize: 11, color: '#64748B', marginTop: 4 }}>{intra ? `CGST ${fmt(v.cgst)} + SGST ${fmt(v.sgst)}` : `IGST ${fmt(v.igst)}`}</div>}
         </div>
         <div style={{ width: 260 }}><Totals d={d} big /></div>
@@ -274,14 +320,16 @@ export function ThermalDoc({ d, width }: { d: DocData; width: 302 | 219 }) {
       {d.party.gstin && <div>GSTIN {d.party.gstin}</div>}
       {dash}
       <div style={{ display: 'flex', fontWeight: 700 }}><span style={{ flex: 1 }}>Item</span><span style={{ width: 40, textAlign: 'right' }}>Qty</span><span style={{ width: small ? 62 : 76, textAlign: 'right' }}>Amt</span></div>
-      {d.lines.map((l, i) => (
+      {itemLines(d).map((l, i) => (
         <div key={i} style={{ marginTop: 3 }}>
           <div>{l.description}</div>
-          <div style={{ display: 'flex' }}><span style={{ flex: 1 }}>{fmt(l.rate)}{v.tax_mode !== 'none' ? ` @${l.gst_rate}%` : ''}</span><span style={{ width: 40, textAlign: 'right' }}>{l.qty}</span><span style={{ width: small ? 62 : 76, textAlign: 'right' }}>{fmt(l.amount)}</span></div>
+          <div style={{ display: 'flex' }}><span style={{ flex: 1 }}>{fmt(l.rate)}{v.tax_mode !== 'none' ? ` @${l.gst_rate}%` : ''}</span><span style={{ width: 40, textAlign: 'right' }}>{l.qty}</span><span style={{ width: small ? 62 : 76, textAlign: 'right' }}>{fmt(v.bill_discount ? (l.gross ?? l.taxable) : l.amount)}</span></div>
         </div>
       ))}
       {dash}
-      {row('Taxable', fmt(v.taxable))}
+      {v.bill_discount > 0 && row('Discount', '-' + fmt(v.bill_discount))}
+      {chargeLines(d).map((c, i) => <div key={'c' + i}>{row(c.description, fmt(c.taxable))}</div>)}
+      {row(v.tax_mode === 'none' ? 'Sub total' : 'Taxable', fmt(v.taxable))}
       {v.cgst > 0 && row('CGST', fmt(v.cgst))}
       {v.sgst > 0 && row('SGST', fmt(v.sgst))}
       {v.igst > 0 && row('IGST', fmt(v.igst))}
@@ -290,7 +338,7 @@ export function ThermalDoc({ d, width }: { d: DocData; width: 302 | 219 }) {
       {v.paid > 0 && row(`Paid (${v.payment_mode})`, fmt(v.paid))}
       {dash}
       {v.tax_mode !== 'none' && <div style={{ fontSize: small ? 9.5 : 11 }}>{hsnSummary(d.lines).map((h) => `${h.hsn || '-'} @${h.rate}%: ${fmt(h.taxable)}`).join(' · ')}</div>}
-      {v.tax_mode === 'none' && <div style={{ fontSize: 10 }}>Composition taxable person, not eligible to collect tax on supplies.</div>}
+      {v.tax_mode === 'none' && d.profile.gstType === 'composition' && v.type === 'sale' && <div style={{ fontSize: 10 }}>Composition taxable person, not eligible to collect tax on supplies.</div>}
       {d.settings.show.upi && d.upiQr && <div style={{ display: 'flex', justifyContent: 'center', marginTop: 8 }}><img src={d.upiQr} alt="UPI payment QR" style={{ width: 96, height: 96 }} /></div>}
       <div style={{ textAlign: 'center', marginTop: 6 }}>Thank you! Visit again</div>
       {d.watermark && <div style={{ textAlign: 'center', fontSize: 10, marginTop: 4 }}>*** {d.watermark} ***</div>}
