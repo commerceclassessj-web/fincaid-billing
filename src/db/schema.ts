@@ -1,0 +1,78 @@
+// Each firm is one SQLite database. Migrations run in order and the applied
+// version is kept in PRAGMA user_version.
+export const MIGRATIONS: string[] = [
+  `
+  CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+  CREATE TABLE parties (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'customer',          -- customer | supplier | both
+    reg_type TEXT NOT NULL DEFAULT 'unregistered',  -- regular | composition | unregistered | sez | overseas
+    gstin TEXT, legal_name TEXT, state_code TEXT,
+    address TEXT, city TEXT, pincode TEXT, phone TEXT, email TEXT, pan TEXT,
+    opening_balance REAL NOT NULL DEFAULT 0,        -- positive = receivable (Dr), negative = payable (Cr)
+    credit_days INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'goods',             -- goods | service
+    hsn TEXT, unit TEXT NOT NULL DEFAULT 'PCS',
+    gst_rate REAL NOT NULL DEFAULT 0, cess_rate REAL NOT NULL DEFAULT 0,
+    sale_price REAL NOT NULL DEFAULT 0, purchase_price REAL NOT NULL DEFAULT 0, mrp REAL,
+    price_incl_tax INTEGER NOT NULL DEFAULT 0,
+    opening_stock REAL NOT NULL DEFAULT 0, low_stock REAL NOT NULL DEFAULT 0,
+    track_stock INTEGER NOT NULL DEFAULT 1,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE vouchers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    type TEXT NOT NULL,          -- sale | purchase | sale_return | purchase_return | quotation | proforma | challan
+    number TEXT NOT NULL,
+    seq INTEGER,                 -- numeric part, for gap detection
+    fy TEXT NOT NULL,
+    date TEXT NOT NULL,
+    party_id INTEGER REFERENCES parties(id),
+    party_snapshot TEXT,         -- JSON copy of party details at billing time
+    place_of_supply TEXT,
+    reverse_charge INTEGER NOT NULL DEFAULT 0,
+    tax_mode TEXT NOT NULL,      -- intra | inter | none
+    status TEXT NOT NULL DEFAULT 'active',  -- active | cancelled
+    taxable REAL NOT NULL DEFAULT 0, cgst REAL NOT NULL DEFAULT 0, sgst REAL NOT NULL DEFAULT 0,
+    igst REAL NOT NULL DEFAULT 0, cess REAL NOT NULL DEFAULT 0, round_off REAL NOT NULL DEFAULT 0,
+    total REAL NOT NULL DEFAULT 0,
+    paid REAL NOT NULL DEFAULT 0, payment_mode TEXT,
+    ref_no TEXT, ref_date TEXT,  -- supplier bill no for purchases / original invoice for returns
+    notes TEXT, extra TEXT,      -- JSON: vehicle no, transport, custom fields
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE UNIQUE INDEX ux_voucher_number ON vouchers(type, fy, number);
+
+  CREATE TABLE voucher_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    voucher_id INTEGER NOT NULL REFERENCES vouchers(id) ON DELETE CASCADE,
+    item_id INTEGER REFERENCES items(id),
+    description TEXT NOT NULL, hsn TEXT, unit TEXT,
+    qty REAL NOT NULL DEFAULT 0, rate REAL NOT NULL DEFAULT 0, discount_pct REAL NOT NULL DEFAULT 0,
+    price_incl_tax INTEGER NOT NULL DEFAULT 0,
+    gst_rate REAL NOT NULL DEFAULT 0, cess_rate REAL NOT NULL DEFAULT 0,
+    taxable REAL NOT NULL DEFAULT 0, cgst REAL NOT NULL DEFAULT 0, sgst REAL NOT NULL DEFAULT 0,
+    igst REAL NOT NULL DEFAULT 0, cess REAL NOT NULL DEFAULT 0, amount REAL NOT NULL DEFAULT 0
+  );
+  CREATE INDEX ix_lines_voucher ON voucher_lines(voucher_id);
+  CREATE INDEX ix_lines_item ON voucher_lines(item_id);
+
+  CREATE TABLE audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL DEFAULT (datetime('now')),
+    action TEXT NOT NULL, entity TEXT NOT NULL, entity_id INTEGER, detail TEXT
+  );
+  `,
+]

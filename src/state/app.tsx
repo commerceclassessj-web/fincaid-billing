@@ -1,0 +1,183 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { FirmDb } from '../db/firmDb'
+import { getProfile, saveInvoiceSettings, saveNumbering, saveProfile } from '../db/repo'
+import { defaultInvoiceSettings, defaultNumbering } from '../db/defaults'
+import type { FirmProfile, TemplateId } from '../db/types'
+import { kv } from '../lib/kv'
+
+export type ThemeId = 'indigo' | 'teal' | 'saffron'
+export const THEMES: Record<ThemeId, { name: string; accent: string; strong: string; soft: string }> = {
+  indigo: { name: 'Indigo', accent: '#4338CA', strong: '#3730A3', soft: '#E0E7FF' },
+  teal: { name: 'Teal', accent: '#0F766E', strong: '#115E59', soft: '#CCFBF1' },
+  saffron: { name: 'Saffron', accent: '#C2410C', strong: '#9A3412', soft: '#FFEDD5' },
+}
+
+export interface AppSettings {
+  theme: ThemeId
+  dark: boolean
+  density: 'comfortable' | 'compact'
+  textSize: 'small' | 'medium' | 'large'
+  lastFirmId: string | null
+  homeCards: string[] | null
+}
+const defaultSettings: AppSettings = { theme: 'indigo', dark: false, density: 'comfortable', textSize: 'medium', lastFirmId: null, homeCards: null }
+
+export interface FirmEntry { id: string; name: string; gstin: string; createdAt: string; archived?: boolean }
+
+export interface InstallInfo { deviceId: string; firstRun: string }
+export const TRIAL_DAYS = 30
+export const TRIAL_FIRMS = 2
+
+interface Ctx {
+  ready: boolean
+  settings: AppSettings
+  updateSettings: (p: Partial<AppSettings>) => void
+  firms: FirmEntry[]
+  db: FirmDb | null
+  profile: FirmProfile | null
+  version: number
+  /** call after any write so screens re-read the database */
+  bump: () => void
+  switchFirm: (id: string) => Promise<void>
+  createFirm: (p: FirmProfile, opts: { template: TemplateId; prefix: string }) => Promise<string>
+  refreshProfile: () => void
+  renameFirmEntry: (id: string, name: string, gstin: string) => Promise<void>
+  install: InstallInfo | null
+  licence: { status: 'trial' | 'expired' | 'licensed'; daysLeft: number; watermark: string | null; maxFirms: number }
+}
+
+const AppCtx = createContext<Ctx | null>(null)
+
+const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
+function newDeviceId() {
+  const c = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+  let s = ''
+  const r = crypto.getRandomValues(new Uint8Array(12))
+  for (let i = 0; i < 12; i++) s += c[r[i] % c.length] + (i % 4 === 3 && i < 11 ? '-' : '')
+  return s
+}
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false)
+  const [settings, setSettings] = useState<AppSettings>(defaultSettings)
+  const [firms, setFirms] = useState<FirmEntry[]>([])
+  const [db, setDb] = useState<FirmDb | null>(null)
+  const [profile, setProfile] = useState<FirmProfile | null>(null)
+  const [version, setVersion] = useState(0)
+  const [install, setInstall] = useState<InstallInfo | null>(null)
+
+  useEffect(() => {
+    void (async () => {
+      const s = { ...defaultSettings, ...((await kv.get<AppSettings>('settings')) ?? {}) }
+      const f = (await kv.get<FirmEntry[]>('firms')) ?? []
+      let inst = await kv.get<InstallInfo>('install')
+      if (!inst) {
+        inst = { deviceId: newDeviceId(), firstRun: new Date().toISOString() }
+        await kv.set('install', inst)
+      }
+      setSettings(s)
+      setFirms(f)
+      setInstall(inst)
+      const id = s.lastFirmId && f.some((x) => x.id === s.lastFirmId) ? s.lastFirmId : f.find((x) => !x.archived)?.id
+      if (id) {
+        const d = await FirmDb.open(id)
+        setDb(d)
+        setProfile(getProfile(d))
+      }
+      setReady(true)
+    })()
+  }, [])
+
+  useEffect(() => {
+    const t = THEMES[settings.theme]
+    const r = document.documentElement
+    r.style.setProperty('--accent', t.accent)
+    r.style.setProperty('--accent-strong', t.strong)
+    r.style.setProperty('--accent-soft', settings.dark ? 'rgba(255,255,255,0.08)' : t.soft)
+    r.dataset.dark = String(settings.dark)
+    r.dataset.density = settings.density
+    r.dataset.text = settings.textSize
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', t.accent)
+  }, [settings])
+
+  // save pending changes when the app is hidden or closed
+  useEffect(() => {
+    const h = () => { if (document.visibilityState === 'hidden') void db?.flush() }
+    document.addEventListener('visibilitychange', h)
+    window.addEventListener('pagehide', h)
+    return () => { document.removeEventListener('visibilitychange', h); window.removeEventListener('pagehide', h) }
+  }, [db])
+
+  const updateSettings = useCallback((p: Partial<AppSettings>) => {
+    setSettings((s) => {
+      const n = { ...s, ...p }
+      void kv.set('settings', n)
+      return n
+    })
+  }, [])
+
+  const bump = useCallback(() => setVersion((v) => v + 1), [])
+
+  const switchFirm = useCallback(async (id: string) => {
+    if (db) { await db.flush(); db.close() }
+    const d = await FirmDb.open(id)
+    setDb(d)
+    setProfile(getProfile(d))
+    updateSettings({ lastFirmId: id })
+    setVersion((v) => v + 1)
+  }, [db, updateSettings])
+
+  const createFirm = useCallback(async (p: FirmProfile, opts: { template: TemplateId; prefix: string }) => {
+    const id = newId()
+    const d = await FirmDb.open(id)
+    saveProfile(d, p)
+    saveInvoiceSettings(d, { ...defaultInvoiceSettings(), template: opts.template, color: THEMES[settings.theme].accent })
+    saveNumbering(d, defaultNumbering(opts.prefix || 'INV'))
+    await d.flush()
+    d.close()
+    const list = [...firms, { id, name: p.name, gstin: p.gstin, createdAt: new Date().toISOString() }]
+    await kv.set('firms', list)
+    setFirms(list)
+    await switchFirm(id)
+    return id
+  }, [firms, settings.theme, switchFirm])
+
+  const refreshProfile = useCallback(() => {
+    if (db) setProfile(getProfile(db))
+    setVersion((v) => v + 1)
+  }, [db])
+
+  const renameFirmEntry = useCallback(async (id: string, name: string, gstin: string) => {
+    const list = firms.map((f) => (f.id === id ? { ...f, name, gstin } : f))
+    await kv.set('firms', list)
+    setFirms(list)
+  }, [firms])
+
+  const licence = useMemo(() => {
+    // Offline licence keys arrive in a later phase; until then every install is on trial.
+    const start = install ? new Date(install.firstRun).getTime() : Date.now()
+    const used = Math.floor((Date.now() - start) / 86400000)
+    const daysLeft = Math.max(0, TRIAL_DAYS - used)
+    const status = daysLeft > 0 ? 'trial' as const : 'expired' as const
+    return { status, daysLeft, watermark: status === 'trial' ? 'TRIAL PERIOD' : 'LICENCE EXPIRED', maxFirms: TRIAL_FIRMS }
+  }, [install])
+
+  const value: Ctx = {
+    ready, settings, updateSettings, firms, db, profile, version, bump, switchFirm, createFirm, refreshProfile,
+    renameFirmEntry, install, licence,
+  }
+  return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>
+}
+
+export function useApp() {
+  const c = useContext(AppCtx)
+  if (!c) throw new Error('useApp outside AppProvider')
+  return c
+}
+
+/** For screens that need an open firm. */
+export function useFirm() {
+  const c = useApp()
+  if (!c.db || !c.profile) throw new Error('No firm open')
+  return { ...c, db: c.db, profile: c.profile }
+}
