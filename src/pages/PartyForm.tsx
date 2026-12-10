@@ -51,6 +51,11 @@ export default function PartyForm() {
             <Link className="btn primary" to={`/voucher/new/sale?party=${existing.id}`}>New sale</Link>
             <Link className="btn" to={`/voucher/new/purchase?party=${existing.id}`}>New purchase</Link>
           </div>
+          <div className="grid2">
+            <Link className="btn" to={`/entry/new/receipt?party=${existing.id}`}>Receipt</Link>
+            <Link className="btn" to={`/entry/new/payment?party=${existing.id}`}>Payment</Link>
+          </div>
+          <Link className="btn" to={`/ledger/P${existing.id}`}>Ledger statement (share PDF / image)</Link>
           <div className="card small" style={{ lineHeight: 1.7 }}>
             {existing.legal_name && <div>Legal name: {existing.legal_name}</div>}
             {existing.address && <div>{existing.address}{existing.city ? `, ${existing.city}` : ''} {existing.pincode}</div>}

@@ -52,6 +52,8 @@ export function validateFormat(format: string, padding: number, maxLen = 16): st
   return null
 }
 
+const ACCT_PREFIX: Record<string, string> = { receipt: 'RV', payment: 'PV', journal: 'JV', contra: 'CV', stock_journal: 'SJ', stock_audit: 'PS' }
+
 export const defaultSeries = (type: string): Series =>
   type === 'sale' ? { id: 'main', name: 'Main', format: '{FY}/{MON}/{SEQ}', padding: 4, reset: 'month' }
     : type === 'purchase' ? { id: 'main', name: 'Main', format: 'P/{FY2}/{SEQ}', padding: 4, reset: 'fy' }
@@ -59,4 +61,5 @@ export const defaultSeries = (type: string): Series =>
         : type === 'purchase_return' ? { id: 'main', name: 'Main', format: 'DN/{FY2}/{SEQ}', padding: 3, reset: 'fy' }
           : type === 'quotation' ? { id: 'main', name: 'Main', format: 'QT/{FY2}/{SEQ}', padding: 3, reset: 'fy' }
             : type === 'proforma' ? { id: 'main', name: 'Main', format: 'PI/{FY2}/{SEQ}', padding: 3, reset: 'fy' }
+              : ACCT_PREFIX[type] ? { id: 'main', name: 'Main', format: `${ACCT_PREFIX[type]}/{FY2}/{SEQ}`, padding: 4, reset: 'fy' }
               : { id: 'main', name: 'Main', format: 'DC/{FY2}/{SEQ}', padding: 3, reset: 'fy' }

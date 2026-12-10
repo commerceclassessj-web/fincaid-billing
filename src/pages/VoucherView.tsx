@@ -1,9 +1,9 @@
 import QRCode from 'qrcode'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Icon } from '../components/Icon'
 import { TopBar, toast } from '../components/ui'
-import { cancelVoucher, getInvoiceSettings, getVoucher, partyBalance } from '../db/repo'
+import { cancelVoucher, getInvoiceSettings, getVoucher, partyBalance, settledAmount } from '../db/repo'
 import { VOUCHER_LABEL, type PartySnapshot, type TemplateId } from '../db/types'
 import { dataUrlToBlob, download, isNative, nodeToPdf, nodeToPng, printWithPage, safeName, shareFile } from '../lib/exporter'
 import { money } from '../lib/gst'
@@ -55,6 +55,7 @@ export default function VoucherView() {
     return () => ro.disconnect()
   }, [info.widthPx, template, qr])
 
+  if (v && ['receipt', 'payment', 'journal', 'contra', 'stock_journal', 'stock_audit'].includes(v.type)) return <Navigate to={`/entry/${v.id}`} replace />
   if (!v) return <><TopBar title="Not found" /><div className="page"><div className="card empty">This document does not exist.</div></div></>
 
   const party: PartySnapshot = v.party_snapshot ? JSON.parse(v.party_snapshot) : { name: 'Cash Sale', gstin: '', address: '', state_code: '', phone: '', reg_type: 'unregistered' }
@@ -93,7 +94,7 @@ export default function VoucherView() {
 
   return (
     <>
-      <TopBar title={`${docTitle(data)} ${v.number}`} sub={<>{party.name} · {money(v.total)} {statusChip(v)}</>}
+      <TopBar title={`${docTitle(data)} ${v.number}`} sub={<>{party.name} · {money(v.total)} {statusChip({ ...v, settled: settledAmount(db, v.id) })}</>}
         right={v.status === 'active' ? <Link className="btn small" to={`/voucher/${v.id}/edit`}><Icon name="edit" size={16} /> Edit</Link> : undefined} />
       <div className="page" style={{ paddingBottom: 140 }}>
         {justSaved && <div className="banner info no-print">Saved. Tap Share PDF or Share image below to send it.</div>}

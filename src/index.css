@@ -159,3 +159,22 @@ h1, h2, h3 { margin: 0; }
   .doc-wrap { background: none; padding: 0; overflow: visible; }
   .doc-scale { transform: none !important; height: auto !important; }
 }
+
+/* ---------- printable reports (always light, A4 width) ---------- */
+.rpt { width: 794px; min-height: 400px; box-sizing: border-box; padding: 36px 40px; background: #fff; color: #0F172A; font-family: Inter, system-ui, sans-serif; font-size: 12px; }
+.rpt-head { text-align: center; border-bottom: 1.5px solid #334155; padding-bottom: 10px; margin-bottom: 12px; }
+.rpt-firm { font-size: 20px; font-weight: 800; }
+.rpt-sub { font-size: 11px; color: #475569; margin-top: 2px; }
+.rpt-title { font-size: 14px; font-weight: 700; margin-top: 8px; letter-spacing: .5px; text-transform: uppercase; }
+.rpt-period { font-size: 11px; color: #475569; }
+.rpt table { width: 100%; border-collapse: collapse; }
+.rpt th { text-align: left; font-size: 11px; background: #F1F5F9; border: 1px solid #CBD5E1; padding: 5px 6px; }
+.rpt td { border: 1px solid #E2E8F0; padding: 4px 6px; vertical-align: top; }
+.rpt td.n, .rpt th.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rpt tr.grp td { font-weight: 700; background: #F8FAFC; }
+.rpt tr.tot td { font-weight: 800; border-top: 1.5px solid #334155; }
+.rpt tr.sub td:first-child { padding-left: 18px; color: #334155; }
+.rpt .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+.rpt .two > div:first-child table { border-right: 0; }
+.rpt .muted { color: #64748B; }
+.rpt .foot { margin-top: 14px; font-size: 9px; color: #64748B; text-align: center; }

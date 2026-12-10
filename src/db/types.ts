@@ -2,6 +2,7 @@ import type { LayoutBlock } from '../templates/layout'
 export type GstType = 'regular' | 'composition' | 'unregistered'
 export type TemplateId = 'classic' | 'modern' | 'minimal' | 'compact' | 'thermal3' | 'thermal2'
 export type VoucherType = 'sale' | 'purchase' | 'sale_return' | 'purchase_return' | 'quotation' | 'proforma' | 'challan'
+  | 'receipt' | 'payment' | 'journal' | 'contra' | 'stock_journal' | 'stock_audit'
 
 export interface BankDetails { bankName: string; account: string; ifsc: string; branch: string; upi: string }
 
@@ -21,6 +22,7 @@ export interface FirmProfile {
   businessType: 'goods' | 'services' | 'both'
   trackStock: boolean
   showReverseCharge: boolean
+  mode: 'billing' | 'full'   // billing = simple invoicing + stock; full = complete accounting
   logo: string       // data URL
   signature: string  // data URL
   bank: BankDetails
@@ -39,7 +41,7 @@ export interface InvoiceSettings {
 }
 
 export interface NumberingRule { prefix: string; padding: number }
-export type Numbering = Record<VoucherType, NumberingRule>
+export type Numbering = Partial<Record<VoucherType, NumberingRule>>
 
 export interface Party {
   id: number
@@ -149,6 +151,12 @@ export const VOUCHER_LABEL: Record<VoucherType, string> = {
   quotation: 'Quotation',
   proforma: 'Proforma Invoice',
   challan: 'Delivery Challan',
+  receipt: 'Receipt',
+  payment: 'Payment',
+  journal: 'Journal',
+  contra: 'Contra',
+  stock_journal: 'Stock Transfer',
+  stock_audit: 'Physical Stock',
 }
 
 export const UNITS = ['PCS', 'NOS', 'KGS', 'GMS', 'LTR', 'MTR', 'BOX', 'BAG', 'TIN', 'PKT', 'DOZ', 'SET', 'PAC', 'BTL', 'QTL', 'TON', 'SQF', 'SQM', 'HRS', 'OTH']

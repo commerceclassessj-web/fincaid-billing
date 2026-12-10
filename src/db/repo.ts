@@ -2,6 +2,7 @@ import type { SqlValue } from 'sql.js'
 import { fyOf, round2 } from '../lib/gst'
 import { defaultSeries, periodKey, renderNumber, type Series } from '../lib/numbering'
 import { calcLine, shareDiscount, sumLines, taxModeFor, taxOn } from '../lib/tax'
+import { balanceOf, postTrade, STOCK_MOVE_SQL } from './accounts'
 import { defaultInvoiceSettings, defaultProfile } from './defaults'
 import type { FirmDb } from './firmDb'
 import type {
@@ -29,27 +30,14 @@ export function listParties(db: FirmDb, q = '', kind?: 'customer' | 'supplier'):
   if (q) { where.push('(p.name LIKE ? OR p.gstin LIKE ? OR p.phone LIKE ?)'); params.push(`%${q}%`, `%${q}%`, `%${q}%`) }
   if (kind) { where.push(`p.kind IN (?, 'both')`); params.push(kind) }
   return db.all(`
-    SELECT p.*, p.opening_balance + COALESCE((
-      SELECT SUM(CASE v.type
-        WHEN 'sale' THEN v.total - v.paid
-        WHEN 'purchase_return' THEN v.total - v.paid
-        WHEN 'purchase' THEN -(v.total - v.paid)
-        WHEN 'sale_return' THEN -(v.total - v.paid)
-        ELSE 0 END)
-      FROM vouchers v WHERE v.party_id = p.id AND v.status = 'active'), 0) AS balance
+    SELECT p.*, ROUND(p.opening_balance + COALESCE((SELECT SUM(amount) FROM postings WHERE acct = 'P' || p.id), 0), 2) AS balance
     FROM parties p WHERE ${where.join(' AND ')} ORDER BY p.name COLLATE NOCASE`, params)
 }
 
 export const getParty = (db: FirmDb, id: number) => db.get<Party>('SELECT * FROM parties WHERE id = ?', [id])
 
 export function partyBalance(db: FirmDb, id: number, excludeVoucherId?: number): number {
-  const r = db.get<{ b: number }>(`
-    SELECT p.opening_balance + COALESCE((SELECT SUM(CASE v.type
-        WHEN 'sale' THEN v.total - v.paid WHEN 'purchase_return' THEN v.total - v.paid
-        WHEN 'purchase' THEN -(v.total - v.paid) WHEN 'sale_return' THEN -(v.total - v.paid) ELSE 0 END)
-      FROM vouchers v WHERE v.party_id = p.id AND v.status = 'active' AND v.id != ?), 0) AS b
-    FROM parties p WHERE p.id = ?`, [excludeVoucherId ?? -1, id])
-  return r?.b ?? 0
+  return balanceOf(db, `P${id}`, undefined, excludeVoucherId)
 }
 
 const PARTY_COLS = ['name', 'kind', 'reg_type', 'gstin', 'legal_name', 'state_code', 'address', 'city', 'pincode', 'phone', 'email', 'pan', 'opening_balance', 'credit_days'] as const
@@ -76,10 +64,8 @@ export function deleteParty(db: FirmDb, id: number) {
 /* ---------- items and stock ---------- */
 
 // Stock moves: sales and purchase returns reduce stock; purchases and sales returns add it.
-const STOCK_SQL = `i.opening_stock + COALESCE((SELECT SUM(CASE v.type
-    WHEN 'purchase' THEN l.qty WHEN 'sale_return' THEN l.qty
-    WHEN 'sale' THEN -l.qty WHEN 'purchase_return' THEN -l.qty
-    WHEN 'challan' THEN 0 ELSE 0 END)
+// Stock moves: purchases, sales returns and stock vouchers (signed qty) add; sales and purchase returns reduce.
+const STOCK_SQL = `i.opening_stock + COALESCE((SELECT SUM(${STOCK_MOVE_SQL})
   FROM voucher_lines l JOIN vouchers v ON v.id = l.voucher_id
   WHERE l.item_id = i.id AND v.status = 'active'), 0)`
 
@@ -96,7 +82,7 @@ export function itemLedger(db: FirmDb, itemId: number) {
   return db.all<{ date: string; type: VoucherType; number: string; party: string | null; qty: number; rate: number; voucher_id: number }>(`
     SELECT v.date, v.type, v.number, json_extract(v.party_snapshot, '$.name') AS party, l.qty, l.rate, v.id AS voucher_id
     FROM voucher_lines l JOIN vouchers v ON v.id = l.voucher_id
-    WHERE l.item_id = ? AND v.status = 'active' AND v.type IN ('sale','purchase','sale_return','purchase_return')
+    WHERE l.item_id = ? AND v.status = 'active' AND v.type IN ('sale','purchase','sale_return','purchase_return','stock_journal','stock_audit')
     ORDER BY v.date DESC, v.id DESC`, [itemId])
 }
 
@@ -124,7 +110,7 @@ export function deleteItem(db: FirmDb, id: number) {
 /* ---------- numbering (series) ---------- */
 
 export type SeriesMap = Record<VoucherType, Series[]>
-const ALL_TYPES: VoucherType[] = ['sale', 'purchase', 'sale_return', 'purchase_return', 'quotation', 'proforma', 'challan']
+const ALL_TYPES: VoucherType[] = ['sale', 'purchase', 'sale_return', 'purchase_return', 'quotation', 'proforma', 'challan', 'receipt', 'payment', 'journal', 'contra', 'stock_journal', 'stock_audit']
 
 export function getSeriesMap(db: FirmDb): SeriesMap {
   const saved = db.getSetting<Partial<SeriesMap> | null>('series', null)
@@ -274,14 +260,19 @@ export function saveVoucher(db: FirmDb, profile: FirmProfile, d: VoucherDraft): 
       [id, l.kind, l.item_id, l.description, l.hsn || null, l.unit || null, l.qty, l.rate, l.discount_pct, l.price_incl_tax ? 1 : 0,
         l.gst_rate, l.cess_rate, l.gross, l.taxable, l.cgst, l.sgst, l.igst, l.cess, l.amount, l.mrp ?? null, l.source_line_id ?? null])
     }
+    postTrade(db, id)
     return id
   })
 }
 
 export function cancelVoucher(db: FirmDb, id: number) {
   db.run(`UPDATE vouchers SET status = 'cancelled', updated_at = datetime('now') WHERE id = ?`, [id])
+  db.run('DELETE FROM postings WHERE voucher_id = ?', [id])
   db.audit('cancel', 'voucher', id)
 }
+
+export const settledAmount = (db: FirmDb, id: number) => db.get<{ s: number }>(`SELECT v.paid + COALESCE((SELECT SUM(r.total) FROM vouchers r
+  WHERE r.source_id = v.id AND r.status = 'active' AND r.type IN ('receipt','payment')), 0) AS s FROM vouchers v WHERE v.id = ?`, [id])?.s ?? 0
 
 export function getVoucher(db: FirmDb, id: number) {
   const v = db.get<Voucher>('SELECT * FROM vouchers WHERE id = ?', [id])
@@ -295,7 +286,8 @@ export function listVouchers(db: FirmDb, types: VoucherType[], q = '', limit = 2
   let where = `type IN (${types.map(() => '?').join(',')})`
   if (q) { where += ` AND (number LIKE ? OR json_extract(party_snapshot,'$.name') LIKE ?)`; params.push(`%${q}%`, `%${q}%`) }
   if (partyId) { where += ' AND party_id = ?'; params.push(partyId) }
-  return db.all<Voucher & { party_name: string | null }>(`SELECT *, json_extract(party_snapshot,'$.name') AS party_name
+  return db.all<Voucher & { party_name: string | null; settled: number }>(`SELECT *, json_extract(party_snapshot,'$.name') AS party_name,
+    paid + COALESCE((SELECT SUM(r.total) FROM vouchers r WHERE r.source_id = vouchers.id AND r.status = 'active' AND r.type IN ('receipt','payment')), 0) AS settled
     FROM vouchers WHERE ${where} ORDER BY date DESC, id DESC LIMIT ${limit}`, params)
 }
 

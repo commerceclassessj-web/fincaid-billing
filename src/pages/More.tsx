@@ -3,7 +3,15 @@ import { BRAND } from '../config/brand'
 import { Icon } from '../components/Icon'
 import { useFirm } from '../state/app'
 
-const GROUPS: { title: string; rows: { to: string; icon: string; label: string; sub: string }[] }[] = [
+const GROUPS: { title: string; rows: { to: string; icon: string; label: string; sub: string; full?: boolean }[] }[] = [
+  { title: 'Accounts and reports', rows: [
+    { to: '/reports', icon: 'glance', label: 'Reports', sub: 'GST, stock, outstanding, P&L, balance sheet' },
+    { to: '/ledgers', icon: 'receipt', label: 'Ledgers', sub: 'Cash, bank, expenses, capital, loans', full: true },
+    { to: '/entry/new/journal', icon: 'edit', label: 'Journal entry', sub: 'Adjustments without cash or bank', full: true },
+    { to: '/entry/new/contra', icon: 'wallet', label: 'Contra entry', sub: 'Cash deposit or withdrawal, bank to bank', full: true },
+    { to: '/stock/new/stock_journal', icon: 'box', label: 'Stock transfer', sub: 'Repack or convert one item into another' },
+    { to: '/stock/new/stock_audit', icon: 'check', label: 'Physical stock count', sub: 'Match stock with an actual count on one screen' },
+  ] },
   { title: 'Business', rows: [
     { to: '/items', icon: 'box', label: 'Items and stock', sub: 'Products, services, stock levels' },
     { to: '/firms', icon: 'users', label: 'Firms', sub: 'Switch, add or archive firms' },
@@ -24,6 +32,7 @@ const GROUPS: { title: string; rows: { to: string; icon: string; label: string; 
 
 export default function More() {
   const { profile } = useFirm()
+  const full = profile.mode === 'full'
   return (
     <div className="page">
       <h1 style={{ fontSize: '1.5em', fontWeight: 800 }}>More</h1>
@@ -32,7 +41,7 @@ export default function More() {
         <div key={g.title}>
           <div className="small" style={{ fontWeight: 700, color: 'var(--faint)', margin: '8px 4px' }}>{g.title.toUpperCase()}</div>
           <div className="list">
-            {g.rows.map((r) => (
+            {g.rows.filter((r) => full || !r.full).map((r) => (
               <Link key={r.to} to={r.to} className="list-row">
                 <span className="avatar"><Icon name={r.icon} /></span>
                 <div className="grow"><div className="t">{r.label}</div><div className="s">{r.sub}</div></div>
@@ -41,7 +50,7 @@ export default function More() {
           </div>
         </div>
       ))}
-      <p className="small muted" style={{ textAlign: 'center' }}>{BRAND.appName} · test version 0.1</p>
+      <p className="small muted" style={{ textAlign: 'center' }}>{BRAND.appName} · test version 0.4</p>
     </div>
   )
 }

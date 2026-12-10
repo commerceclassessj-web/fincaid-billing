@@ -93,3 +93,30 @@ MIGRATIONS.push(`
   UPDATE voucher_lines SET gross = taxable;
   CREATE INDEX ix_vouchers_series ON vouchers(type, series, period, seq);
 `)
+
+// v3: accounts (ledgers + double-entry postings), e-invoice/e-way data
+MIGRATIONS.push(`
+  CREATE TABLE ledgers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    group_code TEXT NOT NULL,
+    opening_balance REAL NOT NULL DEFAULT 0,   -- positive = Dr, negative = Cr
+    sys TEXT UNIQUE,                           -- fixed system ledgers: cash, bank, sales, out_cgst ...
+    note TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE postings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    voucher_id INTEGER NOT NULL REFERENCES vouchers(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    acct TEXT NOT NULL,                        -- P<party id> or L<ledger id>
+    amount REAL NOT NULL,                      -- positive = Dr, negative = Cr
+    note TEXT,
+    line_no INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX ix_post_acct ON postings(acct, date);
+  CREATE INDEX ix_post_voucher ON postings(voucher_id);
+  ALTER TABLE vouchers ADD COLUMN einv TEXT;   -- JSON: irn, ack no/date, signed QR, e-way bill no/date
+  CREATE INDEX ix_vouchers_source ON vouchers(source_id);
+`)

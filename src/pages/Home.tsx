@@ -6,27 +6,32 @@ import { initials } from '../components/ui'
 import { fyOf, todayIso } from '../lib/gst'
 import { useApp, useFirm } from '../state/app'
 
-export const ACTIONS: Record<string, { label: string; to: string; icon: string; bg: string; fg: string; bgD: string; fgD: string }> = {
+export const ACTIONS: Record<string, { label: string; to: string; icon: string; bg: string; fg: string; bgD: string; fgD: string; full?: boolean }> = {
   sale: { label: 'New Sale', to: '/voucher/new/sale', icon: 'bill', bg: '#E0E7FF', fg: '#3730A3', bgD: '#312E81', fgD: '#C7D2FE' },
   purchase: { label: 'New Purchase', to: '/voucher/new/purchase', icon: 'cart', bg: '#CCFBF1', fg: '#115E59', bgD: '#134E4A', fgD: '#99F6E4' },
-  payin: { label: 'Payment In', to: '/soon/payment-in', icon: 'in', bg: '#DCFCE7', fg: '#166534', bgD: '#14532D', fgD: '#86EFAC' },
-  payout: { label: 'Payment Out', to: '/soon/payment-out', icon: 'out', bg: '#FFEDD5', fg: '#9A3412', bgD: '#431407', fgD: '#FDBA74' },
-  expense: { label: 'Expense', to: '/soon/expense', icon: 'wallet', bg: '#F3E8FF', fg: '#6B21A8', bgD: '#3B0764', fgD: '#E9D5FF' },
+  payin: { label: 'Receipt (Payment In)', to: '/entry/new/receipt', icon: 'in', bg: '#DCFCE7', fg: '#166534', bgD: '#14532D', fgD: '#86EFAC' },
+  payout: { label: 'Payment Out', to: '/entry/new/payment', icon: 'out', bg: '#FFEDD5', fg: '#9A3412', bgD: '#431407', fgD: '#FDBA74' },
+  journal: { label: 'Journal', to: '/entry/new/journal', icon: 'edit', bg: '#F3E8FF', fg: '#6B21A8', bgD: '#3B0764', fgD: '#E9D5FF', full: true },
+  contra: { label: 'Contra (Cash/Bank)', to: '/entry/new/contra', icon: 'wallet', bg: '#E0F2FE', fg: '#075985', bgD: '#082F49', fgD: '#BAE6FD', full: true },
+  stockTransfer: { label: 'Stock Transfer', to: '/stock/new/stock_journal', icon: 'box', bg: '#FEF3C7', fg: '#92400E', bgD: '#451A03', fgD: '#FCD34D' },
+  stockCount: { label: 'Physical Stock', to: '/stock/new/stock_audit', icon: 'check', bg: '#DCFCE7', fg: '#166534', bgD: '#14532D', fgD: '#86EFAC' },
+  reports: { label: 'Reports', to: '/reports', icon: 'glance', bg: '#E0E7FF', fg: '#3730A3', bgD: '#312E81', fgD: '#C7D2FE' },
+  ledgers: { label: 'Ledgers', to: '/ledgers', icon: 'receipt', bg: '#F1F5F9', fg: '#334155', bgD: '#1E293B', fgD: '#CBD5E1', full: true },
   party: { label: 'Add Party', to: '/party/new', icon: 'users', bg: '#E0F2FE', fg: '#075985', bgD: '#082F49', fgD: '#BAE6FD' },
   item: { label: 'Add Item', to: '/item/new', icon: 'box', bg: '#FEF9C3', fg: '#854D0E', bgD: '#422006', fgD: '#FDE68A' },
   quote: { label: 'Quotation', to: '/voucher/new/quotation', icon: 'doc', bg: '#F1F5F9', fg: '#334155', bgD: '#1E293B', fgD: '#CBD5E1' },
   saleReturn: { label: 'Sales Return', to: '/voucher/new/sale_return', icon: 'receipt', bg: '#FCE7F3', fg: '#9D174D', bgD: '#500724', fgD: '#FBCFE8' },
   challan: { label: 'Delivery Challan', to: '/voucher/new/challan', icon: 'box', bg: '#ECFCCB', fg: '#3F6212', bgD: '#1A2E05', fgD: '#D9F99D' },
   items: { label: 'Items & Stock', to: '/items', icon: 'box', bg: '#E0E7FF', fg: '#3730A3', bgD: '#312E81', fgD: '#C7D2FE' },
-  gst: { label: 'GST Reports', to: '/soon/gst', icon: 'percent', bg: '#FEE2E2', fg: '#991B1B', bgD: '#450A0A', fgD: '#FCA5A5' },
+  gst: { label: 'GST Reports', to: '/reports/gst', icon: 'percent', bg: '#FEE2E2', fg: '#991B1B', bgD: '#450A0A', fgD: '#FCA5A5' },
 }
-export const DEFAULT_CARDS = ['sale', 'purchase', 'payin', 'payout', 'expense', 'party', 'item', 'gst']
+export const DEFAULT_CARDS = ['sale', 'purchase', 'payin', 'payout', 'party', 'item', 'reports', 'gst', 'journal', 'ledgers']
 
 export default function Home() {
   const { profile, licence, settings } = useFirm()
   const { firms } = useApp()
   const [switching, setSwitching] = useState(false)
-  const cards = (settings.homeCards ?? DEFAULT_CARDS).filter((k) => ACTIONS[k])
+  const cards = (settings.homeCards ?? DEFAULT_CARDS).filter((k) => ACTIONS[k] && (profile.mode === 'full' || !ACTIONS[k].full))
   const hour = new Date().getHours()
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
   return (

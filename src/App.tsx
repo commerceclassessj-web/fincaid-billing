@@ -2,6 +2,11 @@ import type { ComponentType } from 'react'
 import { HashRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { BottomNav, ToastHost } from './components/ui'
 import Backup from './pages/Backup'
+import EntryForm from './pages/EntryForm'
+import EntryView from './pages/EntryView'
+import Ledgers, { LedgerEdit, LedgerStatement } from './pages/Ledgers'
+import Reports, { BalanceSheetReport, DayBookReport, ProfitLossReport, StockSummaryReport, TrialBalanceReport } from './pages/Reports'
+import StockForm from './pages/StockForm'
 import Firms from './pages/Firms'
 import Glance from './pages/Glance'
 import Home from './pages/Home'
@@ -55,6 +60,20 @@ function Gate() {
         <Route path="/voucher/new/:type" element={<Fresh C={VoucherForm} />} />
         <Route path="/voucher/:id/edit" element={<Fresh C={VoucherForm} />} />
         <Route path="/voucher/:id" element={<Fresh C={VoucherView} />} />
+        <Route path="/entry/new/:type" element={<Fresh C={EntryForm} />} />
+        <Route path="/entry/:id/edit" element={<Fresh C={EntryForm} />} />
+        <Route path="/entry/:id" element={<Fresh C={EntryView} />} />
+        <Route path="/stock/new/:type" element={<Fresh C={StockForm} />} />
+        <Route path="/stock/:id/edit" element={<Fresh C={StockForm} />} />
+        <Route path="/ledgers" element={<Ledgers />} />
+        <Route path="/ledger/:key" element={<Fresh C={LedgerStatement} />} />
+        <Route path="/ledger-edit/:id" element={<Fresh C={LedgerEdit} />} />
+        <Route path="/reports" element={<Reports />} />
+        <Route path="/reports/tb" element={<TrialBalanceReport />} />
+        <Route path="/reports/pl" element={<ProfitLossReport />} />
+        <Route path="/reports/bs" element={<BalanceSheetReport />} />
+        <Route path="/reports/daybook" element={<DayBookReport />} />
+        <Route path="/reports/stock" element={<StockSummaryReport />} />
         <Route path="/firms" element={<Firms />} />
         <Route path="/missing" element={<MissingNumbers />} />
         <Route path="/backup" element={<Backup />} />

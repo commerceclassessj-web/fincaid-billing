@@ -142,6 +142,9 @@ export function FirmProfileSettings() {
           </Field>
           {p.gstType !== 'unregistered' && <Field label="HSN digits"><Seg value={String(p.hsnDigits) as '4' | '6'} onChange={(v) => set({ hsnDigits: Number(v) as 4 | 6 })} options={[{ v: '4', l: '4 digits' }, { v: '6', l: '6 digits' }]} /></Field>}
           <Field label="You sell"><Seg value={p.businessType} onChange={(v) => set({ businessType: v })} options={[{ v: 'goods', l: 'Goods' }, { v: 'services', l: 'Services' }, { v: 'both', l: 'Both' }]} /></Field>
+          <Field label="How will you use the app?" hint={p.mode === 'full' ? 'Everything: ledgers, journal, contra, trial balance, P&L, balance sheet' : 'Simple: bills, stock, receipts, payments and party ledgers. You can switch any time; no data is lost'}>
+            <Seg value={p.mode} onChange={(v) => set({ mode: v })} options={[{ v: 'billing', l: 'Billing only' }, { v: 'full', l: 'Full accounting' }]} />
+          </Field>
           {p.businessType !== 'services' && <Toggle label="Track stock" checked={p.trackStock} onChange={(v) => set({ trackStock: v })} />}
           {p.gstType === 'regular' && <Toggle label="Reverse charge option on sales bills" sub="Turn on only if you supply services notified under reverse charge" checked={p.showReverseCharge} onChange={(v) => set({ showReverseCharge: v })} />}
         </div>

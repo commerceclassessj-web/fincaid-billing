@@ -11,6 +11,9 @@ export type Row = Record<string, SqlValue>
 /** One firm's books: a SQLite database saved to device storage after each change. */
 export class FirmDb {
   private saveTimer: number | undefined
+  private depth = 0
+  /** Runs after every open/restore (set by the accounts module: default ledgers, postings rebuild). */
+  static afterOpen: ((d: FirmDb) => void) | null = null
   readonly firmId: string
   private db: Database
   constructor(firmId: string, db: Database) {
@@ -23,6 +26,7 @@ export class FirmDb {
     const bytes = await kv.get<Uint8Array>(`db:${firmId}`)
     const fdb = new FirmDb(firmId, bytes ? new S.Database(bytes) : new S.Database())
     fdb.migrate()
+    FirmDb.afterOpen?.(fdb)
     return fdb
   }
 
@@ -30,6 +34,7 @@ export class FirmDb {
     const S = await sqlJs()
     const fdb = new FirmDb(firmId, new S.Database(bytes))
     fdb.migrate()
+    FirmDb.afterOpen?.(fdb)
     await fdb.flush()
     return fdb
   }
@@ -70,6 +75,8 @@ export class FirmDb {
 
   /** Run several writes as one unit: all saved or none. */
   transaction<T>(fn: () => T): T {
+    if (this.depth > 0) { this.depth++; try { return fn() } finally { this.depth-- } }
+    this.depth = 1
     this.db.run('BEGIN')
     try {
       const r = fn()
@@ -79,6 +86,8 @@ export class FirmDb {
     } catch (e) {
       this.db.run('ROLLBACK')
       throw e
+    } finally {
+      this.depth = 0
     }
   }
 

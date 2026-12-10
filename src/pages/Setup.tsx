@@ -117,6 +117,9 @@ export default function Setup() {
               <Seg value={String(p.hsnDigits) as '4' | '6'} onChange={(v) => set({ hsnDigits: Number(v) as 4 | 6 })} options={[{ v: '4', l: '4 digits' }, { v: '6', l: '6 digits' }]} />
             </Field>}
             <Toggle label="Track stock" sub="Stock goes up on purchase and down on sale" checked={p.trackStock} onChange={(v) => set({ trackStock: v })} />
+            <Field label="How will you use the app?" hint={p.mode === 'full' ? 'Everything: ledgers, journal, contra, trial balance, P&L, balance sheet' : 'Simple: bills, stock, receipts, payments and party ledgers. You can switch any time; no data is lost'}>
+              <Seg value={p.mode} onChange={(v) => set({ mode: v })} options={[{ v: 'billing', l: 'Billing only' }, { v: 'full', l: 'Full accounting' }]} />
+            </Field>
           </div>
         )}
 
