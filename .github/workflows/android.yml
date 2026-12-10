@@ -1,0 +1,72 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npx cap sync android
+
+      - name: Version
+        run: |
+          echo "VERSION_NAME=$(node -p "require('./package.json').version")" >> $GITHUB_ENV
+          echo "VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> $GITHUB_ENV
+
+      # Release signing: add the secrets FINCAID_KEYSTORE_BASE64, FINCAID_KEYSTORE_PASSWORD,
+      # FINCAID_KEY_ALIAS and FINCAID_KEY_PASSWORD in the repository settings.
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.FINCAID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "FINCAID_KEYSTORE=$RUNNER_TEMP/release.jks" >> $GITHUB_ENV
+            echo "SIGNED=1" >> $GITHUB_ENV
+          fi
+
+      - name: Build APK
+        working-directory: android
+        env:
+          FINCAID_KEYSTORE_PASSWORD: ${{ secrets.FINCAID_KEYSTORE_PASSWORD }}
+          FINCAID_KEY_ALIAS: ${{ secrets.FINCAID_KEY_ALIAS }}
+          FINCAID_KEY_PASSWORD: ${{ secrets.FINCAID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [ "$SIGNED" = "1" ]; then ./gradlew --no-daemon assembleRelease bundleRelease; else ./gradlew --no-daemon assembleDebug; fi
+
+      - name: Collect files
+        run: |
+          mkdir -p out
+          if [ "$SIGNED" = "1" ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk "out/FincaidBilling-$VERSION_NAME.apk"
+            cp android/app/build/outputs/bundle/release/app-release.aab "out/FincaidBilling-$VERSION_NAME.aab"
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk "out/FincaidBilling-$VERSION_NAME-test.apk"
+          fi
+          rm -f "$RUNNER_TEMP/release.jks"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FincaidBilling-${{ env.VERSION_NAME }}-${{ github.run_number }}
+          path: out/
+          retention-days: 30

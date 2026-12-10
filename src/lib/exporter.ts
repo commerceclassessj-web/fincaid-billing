@@ -1,3 +1,6 @@
+import { Capacitor } from '@capacitor/core'
+import { Directory, Filesystem } from '@capacitor/filesystem'
+import { Share } from '@capacitor/share'
 import { toJpeg, toPng } from 'html-to-image'
 import { jsPDF } from 'jspdf'
 
@@ -43,7 +46,25 @@ export function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([arr], { type: mime })
 }
 
+export const isNative = () => Capacitor.isNativePlatform()
+
+const blobToBase64 = (blob: Blob) => new Promise<string>((res, rej) => {
+  const r = new FileReader()
+  r.onload = () => res(String(r.result).split(',')[1] ?? '')
+  r.onerror = () => rej(r.error)
+  r.readAsDataURL(blob)
+})
+
+/** Android app: write the file to the app cache and open the system share sheet (WhatsApp, Drive, Files, Print…). */
+async function shareNative(blob: Blob, filename: string, text: string) {
+  const { uri } = await Filesystem.writeFile({ path: filename, data: await blobToBase64(blob), directory: Directory.Cache })
+  await Share.share({ title: filename, text, files: [uri], dialogTitle: 'Send or save' }).catch((e: Error) => {
+    if (!/cancel/i.test(e.message)) throw e
+  })
+}
+
 export function download(blob: Blob, filename: string) {
+  if (isNative()) { void shareNative(blob, filename, filename); return }
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -56,6 +77,7 @@ export function download(blob: Blob, filename: string) {
 
 /** Opens the share sheet (WhatsApp, email...) where the device supports files, else downloads. */
 export async function shareFile(blob: Blob, filename: string, text: string): Promise<'shared' | 'downloaded'> {
+  if (isNative()) { await shareNative(blob, filename, text); return 'shared' }
   const file = new File([blob], filename, { type: blob.type })
   const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean }
   if (nav.share && nav.canShare?.({ files: [file] })) {

@@ -121,7 +121,8 @@ export function FirmProfileSettings() {
       <div className="page" style={{ paddingBottom: 120 }}>
         <div className="card form">
           <Field label="Business name"><input value={p.name} onChange={(e) => set({ name: e.target.value })} /></Field>
-          <GstinField value={p.gstin} onChange={(v) => set({ gstin: v })} onValid={(st, pan) => set({ stateCode: st, pan, gstType: p.gstType === 'unregistered' ? 'regular' : p.gstType })} />
+          <GstinField value={p.gstin} onChange={(v) => set({ gstin: v })} onValid={(st, pan) => set({ stateCode: st, pan, gstType: p.gstType === 'unregistered' ? 'regular' : p.gstType })}
+            onFetched={(g) => set({ name: p.name || g.tradeName, legalName: g.legalName, address: g.address || p.address, city: g.city || p.city, pincode: g.pincode || p.pincode, stateCode: g.stateCode, gstType: /composition/i.test(g.taxpayerType) ? 'composition' : 'regular' })} />
           <Field label="Legal name"><input value={p.legalName} onChange={(e) => set({ legalName: e.target.value })} /></Field>
           <Field label="State"><select value={p.stateCode} onChange={(e) => set({ stateCode: e.target.value })}>{stateOptions.filter((s) => Number(s.code) < 90).map((s) => <option key={s.code} value={s.code}>{s.code} {s.name}</option>)}</select></Field>
           <Field label="Address"><textarea value={p.address} onChange={(e) => set({ address: e.target.value })} /></Field>

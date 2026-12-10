@@ -3,7 +3,7 @@ import { BRAND } from '../config/brand'
 import { TopBar, toast } from '../components/ui'
 import { FirmDb } from '../db/firmDb'
 import { getProfile } from '../db/repo'
-import { download, safeName } from '../lib/exporter'
+import { download, isNative, safeName } from '../lib/exporter'
 import { kv } from '../lib/kv'
 import { todayIso } from '../lib/gst'
 import { useApp, useFirm, type FirmEntry } from '../state/app'
@@ -65,7 +65,7 @@ export default function Backup() {
           <button className="action" style={{ background: 'var(--accent)', color: '#fff' }} onClick={backup}>Back up now<span className="small" style={{ fontWeight: 500, opacity: 0.9 }}>{profile.name}</span></button>
           <label className="action" style={{ background: 'var(--card)', border: '1.5px solid var(--line-strong)' }}>
             Restore<span className="small muted" style={{ fontWeight: 500 }}>From a .{BRAND.backupExt} file</span>
-            <input type="file" accept={`.${BRAND.backupExt}`} hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void restore(f); e.target.value = '' }} />
+            <input type="file" accept={isNative() ? undefined : `.${BRAND.backupExt}`} hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void restore(f); e.target.value = '' }} />
           </label>
         </div>
         <div className="card small muted">

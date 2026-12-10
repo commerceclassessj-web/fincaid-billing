@@ -82,7 +82,8 @@ export default function PartyForm() {
         <Seg value={p.kind} onChange={(v) => set({ kind: v })} options={[{ v: 'customer', l: 'Customer' }, { v: 'supplier', l: 'Supplier' }, { v: 'both', l: 'Both' }]} />
         <div className="card form">
           <GstinField value={p.gstin ?? ''} onChange={(v) => set({ gstin: v })}
-            onValid={(st, pan) => set({ state_code: st, pan, reg_type: p.reg_type === 'unregistered' ? 'regular' : p.reg_type })} />
+            onValid={(st, pan) => set({ state_code: st, pan, reg_type: p.reg_type === 'unregistered' ? 'regular' : p.reg_type })}
+            onFetched={(g) => set({ name: g.tradeName, legal_name: g.legalName, address: g.address || p.address, city: g.city || p.city, pincode: g.pincode || p.pincode, state_code: g.stateCode, reg_type: /composition/i.test(g.taxpayerType) ? 'composition' : 'regular' })} />
           <Field label="Party name *"><input value={p.name} onChange={(e) => set({ name: e.target.value })} placeholder="Trade name" /></Field>
           <Field label="Legal name"><input value={p.legal_name ?? ''} onChange={(e) => set({ legal_name: e.target.value })} /></Field>
           <div className="grid2">

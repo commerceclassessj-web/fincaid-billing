@@ -407,7 +407,7 @@ function PartyPicker({ purchase, allowCash, onPick, onClose }: { purchase: boole
   const { db, bump, profile } = useFirm()
   const [q, setQ] = useState('')
   const [adding, setAdding] = useState(false)
-  const [np, setNp] = useState({ name: '', gstin: '', phone: '', state_code: profile.stateCode })
+  const [np, setNp] = useState({ name: '', gstin: '', phone: '', state_code: profile.stateCode, address: '', legal_name: '', city: '', pincode: '' })
   const rows = listParties(db, q, purchase ? 'supplier' : 'customer')
   if (adding) {
     const add = () => {
@@ -415,7 +415,7 @@ function PartyPicker({ purchase, allowCash, onPick, onClose }: { purchase: boole
       if (np.gstin && !checkGstin(np.gstin).ok) return toast('GSTIN is not valid')
       const pid = saveParty(db, {
         name: np.name.trim(), kind: purchase ? 'supplier' : 'customer', reg_type: np.gstin ? 'regular' : 'unregistered', gstin: np.gstin || null,
-        legal_name: null, state_code: np.state_code, address: null, city: null, pincode: null, phone: np.phone || null, email: null, pan: null,
+        legal_name: np.legal_name || null, state_code: np.state_code, address: np.address || null, city: np.city || null, pincode: np.pincode || null, phone: np.phone || null, email: null, pan: null,
         opening_balance: 0, credit_days: 0,
       })
       bump()
@@ -424,7 +424,8 @@ function PartyPicker({ purchase, allowCash, onPick, onClose }: { purchase: boole
     return (
       <Sheet title="New party" onClose={onClose}>
         <div className="form">
-          <GstinField value={np.gstin} onChange={(v) => setNp({ ...np, gstin: v })} onValid={(st) => setNp((o) => ({ ...o, state_code: st }))} />
+          <GstinField value={np.gstin} onChange={(v) => setNp({ ...np, gstin: v })} onValid={(st) => setNp((o) => ({ ...o, state_code: st }))}
+            onFetched={(g) => setNp((o) => ({ ...o, name: g.tradeName, legal_name: g.legalName, state_code: g.stateCode, address: g.address, city: g.city, pincode: g.pincode }))} />
           <Field label="Party name *"><input autoFocus value={np.name} onChange={(e) => setNp({ ...np, name: e.target.value })} /></Field>
           <div className="grid2">
             <Field label="Phone"><input value={np.phone} inputMode="tel" onChange={(e) => setNp({ ...np, phone: e.target.value })} /></Field>

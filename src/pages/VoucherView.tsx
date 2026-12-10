@@ -5,7 +5,7 @@ import { Icon } from '../components/Icon'
 import { TopBar, toast } from '../components/ui'
 import { cancelVoucher, getInvoiceSettings, getVoucher, partyBalance } from '../db/repo'
 import { VOUCHER_LABEL, type PartySnapshot, type TemplateId } from '../db/types'
-import { dataUrlToBlob, download, nodeToPdf, nodeToPng, printWithPage, safeName, shareFile } from '../lib/exporter'
+import { dataUrlToBlob, download, isNative, nodeToPdf, nodeToPng, printWithPage, safeName, shareFile } from '../lib/exporter'
 import { money } from '../lib/gst'
 import { useFirm } from '../state/app'
 import { DocRenderer } from '../templates/Templates'
@@ -122,7 +122,7 @@ export default function VoucherView() {
           <button className="btn" disabled={busy} onClick={() => run('pdf-dl')}><Icon name="file" size={18} /> Download PDF</button>
           <button className="btn" disabled={busy} onClick={() => run('png-dl')}><Icon name="image" size={18} /> Download image</button>
           <button className="btn" onClick={whatsapp}>WhatsApp message</button>
-          <button className="btn" onClick={() => printWithPage(info.pdf, info.widthPx)}><Icon name="print" size={18} /> Print</button>
+          <button className="btn" onClick={() => (isNative() ? run('pdf') : printWithPage(info.pdf, info.widthPx))}><Icon name="print" size={18} /> Print</button>
         </div>
         <div className="card no-print">
           <h2>More actions</h2>

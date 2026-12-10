@@ -81,7 +81,8 @@ export default function Setup() {
         {step === 0 && (
           <div className="card form">
             <Field label="Business name *"><input value={p.name} onChange={(e) => set({ name: e.target.value })} placeholder="e.g. Shree Ganesh Traders" /></Field>
-            <GstinField value={p.gstin} onChange={(v) => set({ gstin: v })} onValid={(st, pan) => set({ stateCode: st, pan })} />
+            <GstinField value={p.gstin} onChange={(v) => set({ gstin: v })} onValid={(st, pan) => set({ stateCode: st, pan })}
+              onFetched={(g) => set({ name: p.name || g.tradeName, legalName: g.legalName, address: g.address || p.address, city: g.city || p.city, pincode: g.pincode || p.pincode, stateCode: g.stateCode, gstType: /composition/i.test(g.taxpayerType) ? 'composition' : 'regular' })} />
             <Field label="Legal name (as per GST)"><input value={p.legalName} onChange={(e) => set({ legalName: e.target.value })} /></Field>
             <Field label="State *">
               <select value={p.stateCode} onChange={(e) => set({ stateCode: e.target.value })}>
