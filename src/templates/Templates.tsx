@@ -72,6 +72,23 @@ function BankBlock({ d, compact }: { d: DocData; compact?: boolean }) {
   )
 }
 
+/** IRN, acknowledgement, signed QR and e-way bill number, printed when the bill has them. */
+function EinvStrip({ d, small }: { d: DocData; small?: boolean }) {
+  const e = d.einv
+  if (!e || (!e.irn && !e.ewbNo)) return null
+  const q = small ? 110 : 96
+  return (
+    <div style={{ display: 'flex', flexDirection: small ? 'column' : 'row', alignItems: small ? 'center' : 'flex-start', gap: 10, fontSize: small ? 10 : 10, lineHeight: 1.5, marginBottom: 8, wordBreak: 'break-all', textAlign: small ? 'center' : 'left' }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        {e.irn && <div><b>IRN:</b> {e.irn}</div>}
+        {e.ackNo && <div><b>Ack No:</b> {e.ackNo}{e.ackDt ? <> · <b>Ack Date:</b> {e.ackDt}</> : null}</div>}
+        {e.ewbNo && <div><b>E-way Bill No:</b> {e.ewbNo}{e.ewbDt ? ` dt ${e.ewbDt}` : ''}</div>}
+      </div>
+      {e.qr && <img src={e.qr} alt="e-invoice QR" style={{ width: q, height: q }} />}
+    </div>
+  )
+}
+
 /* ---------------- Classic (A4) and Compact (A5) ---------------- */
 
 export function ClassicDoc({ d, a5 = false }: { d: DocData; a5?: boolean }) {
@@ -207,6 +224,7 @@ export function ClassicDoc({ d, a5 = false }: { d: DocData; a5?: boolean }) {
   const rows = layoutRows(normLayout(st.layout)).map((r) => r.filter((b) => block(b.id) !== null)).filter((r) => r.length)
   return (
     <div style={{ width: W, minHeight: a5 ? 794 : 1123, padding: a5 ? 20 : 36, background: '#fff', color: ink, fontFamily: 'Inter, system-ui, sans-serif', fontSize: fs, position: 'relative', boxSizing: 'border-box' }}>
+      <EinvStrip d={d} />
       <div style={{ border: `1.5px solid ${line}` }}>
         {rows.map((r, i) => {
           const last = i === rows.length - 1
@@ -254,6 +272,7 @@ export function ModernDoc({ d, mono = false }: { d: DocData; mono?: boolean }) {
           {st.show.copyLabel && <div style={{ fontSize: 12, opacity: 0.9 }}>{d.copyLabel}</div>}
         </div>
       </div>
+      {d.einv && <div style={{ padding: '16px 44px 0' }}><EinvStrip d={d} /></div>}
       <div style={{ padding: '24px 44px 0', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0,1fr))', gap: 24, fontSize: 12, lineHeight: 1.6 }}>
         <div>{label(v.type === 'purchase' ? 'SUPPLIER' : 'BILLED TO')}<b style={{ fontSize: 14 }}>{d.party.name}</b>{partyLines(d).map((x, i) => <div key={i} style={{ whiteSpace: 'pre-line' }}>{x}</div>)}</div>
         <div>{label('DOCUMENT')}No. <b>{v.number}</b><br />Date {fmtDate(v.date)}{v.due_date && <><br />Due {fmtDate(v.due_date)}</>}{v.ref_no && <><br />{v.type === 'purchase' ? 'Supplier bill' : 'Ref'} {v.ref_no}{v.ref_date ? ` dt ${fmtDate(v.ref_date)}` : ''}</>}</div>
@@ -314,6 +333,7 @@ export function ThermalDoc({ d, width }: { d: DocData; width: 302 | 219 }) {
         {p.phone && <div>Ph {p.phone}</div>}
         <div style={{ fontWeight: 700, marginTop: 4 }}>{docTitle(d).toUpperCase()}</div>
       </div>
+      {d.einv && <>{dash}<EinvStrip d={d} small /></>}
       {dash}
       {row(`No: ${v.number}`, fmtDate(v.date))}
       <div>To: {d.party.name}</div>

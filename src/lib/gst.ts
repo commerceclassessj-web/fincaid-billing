@@ -120,3 +120,9 @@ export const fmtDate = (iso: string) => {
   const [y, m, d] = iso.split('-')
   return `${d}-${m}-${y}`
 }
+
+export const addDays = (iso: string, n: number) => {
+  const d = new Date(iso + 'T00:00:00Z')
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}

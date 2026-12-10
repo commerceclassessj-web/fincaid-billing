@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core'
+import { Device } from '@capacitor/device'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { FirmDb } from '../db/firmDb'
 import { getProfile, getSeriesMap, saveInvoiceSettings, saveProfile, saveSeriesMap } from '../db/repo'
@@ -5,6 +7,9 @@ import { defaultInvoiceSettings } from '../db/defaults'
 import type { Series } from '../lib/numbering'
 import type { FirmProfile, TemplateId } from '../db/types'
 import { kv } from '../lib/kv'
+import { todayIso } from '../lib/gst'
+import { LICENCE_PUBLIC_KEYS } from '../config/licenceKeys'
+import { licenceState, readKey, type LicenceKey, type LicenceState } from '../lib/licence'
 
 export type ThemeId = 'indigo' | 'teal' | 'saffron'
 export const THEMES: Record<ThemeId, { name: string; accent: string; strong: string; soft: string }> = {
@@ -44,18 +49,27 @@ interface Ctx {
   refreshProfile: () => void
   renameFirmEntry: (id: string, name: string, gstin: string) => Promise<void>
   install: InstallInfo | null
-  licence: { status: 'trial' | 'expired' | 'licensed'; daysLeft: number; watermark: string | null; maxFirms: number }
+  licence: LicenceState
+  licenceKeys: LicenceKey[]
+  /** checks and stores a key; throws with a readable reason */
+  addLicenceKey: (text: string) => Promise<LicenceKey>
 }
 
 const AppCtx = createContext<Ctx | null>(null)
 
 const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
-function newDeviceId() {
-  const c = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
-  let s = ''
-  const r = crypto.getRandomValues(new Uint8Array(12))
-  for (let i = 0; i < 12; i++) s += c[r[i] % c.length] + (i % 4 === 3 && i < 11 ? '-' : '')
-  return s
+const ID_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+const fmtId = (r: Uint8Array) => { let s = ''; for (let i = 0; i < 12; i++) s += ID_CHARS[r[i] % ID_CHARS.length] + (i % 4 === 3 && i < 11 ? '-' : ''); return s }
+/** On Android the ID comes from the phone's own ID (same after reinstall, so a licence key keeps working); in a browser it is random. */
+async function newDeviceId() {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const { identifier } = await Device.getId()
+      const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`fincaid:${identifier}`)))
+      return fmtId(h)
+    } catch { /* fall back to random */ }
+  }
+  return fmtId(crypto.getRandomValues(new Uint8Array(12)))
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -66,6 +80,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<FirmProfile | null>(null)
   const [version, setVersion] = useState(0)
   const [install, setInstall] = useState<InstallInfo | null>(null)
+  const [keys, setKeys] = useState<LicenceKey[]>([])
+  const [today, setToday] = useState(() => todayIso())
 
   useEffect(() => {
     void (async () => {
@@ -73,9 +89,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const f = (await kv.get<FirmEntry[]>('firms')) ?? []
       let inst = await kv.get<InstallInfo>('install')
       if (!inst) {
-        inst = { deviceId: newDeviceId(), firstRun: new Date().toISOString() }
+        inst = { deviceId: await newDeviceId(), firstRun: new Date().toISOString() }
         await kv.set('install', inst)
       }
+      // licence keys, and the latest date ever seen (so moving the phone clock back does not extend a licence)
+      const raw = (await kv.get<string[]>('licences')) ?? []
+      const parsed: LicenceKey[] = []
+      for (const r of raw) { try { parsed.push(await readKey(r, LICENCE_PUBLIC_KEYS)) } catch { /* key from another signer, ignore */ } }
+      const now = todayIso()
+      const seen = (await kv.get<string>('lastSeen')) ?? now
+      const eff = seen > now ? seen : now
+      await kv.set('lastSeen', eff)
+      setKeys(parsed)
+      setToday(eff)
       setSettings(s)
       setFirms(f)
       setInstall(inst)
@@ -154,18 +180,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setFirms(list)
   }, [firms])
 
-  const licence = useMemo(() => {
-    // Offline licence keys arrive in a later phase; until then every install is on trial.
-    const start = install ? new Date(install.firstRun).getTime() : Date.now()
-    const used = Math.floor((Date.now() - start) / 86400000)
-    const daysLeft = Math.max(0, TRIAL_DAYS - used)
-    const status = daysLeft > 0 ? 'trial' as const : 'expired' as const
-    return { status, daysLeft, watermark: status === 'trial' ? 'TRIAL PERIOD' : 'LICENCE EXPIRED', maxFirms: TRIAL_FIRMS }
-  }, [install])
+  const licence = useMemo(
+    () => licenceState(keys, install?.deviceId ?? '', install?.firstRun ?? new Date().toISOString(), today, TRIAL_DAYS, TRIAL_FIRMS),
+    [keys, install, today])
+
+  const addLicenceKey = useCallback(async (text: string) => {
+    const k = await readKey(text, LICENCE_PUBLIC_KEYS)
+    if (k.deviceId !== (install?.deviceId ?? '').replace(/-/g, '')) throw new Error(`This key is for device ${k.deviceId.replace(/(.{4})(?=.)/g, '$1-')}, not this phone`)
+    if (keys.some((x) => x.raw === k.raw)) throw new Error('This key is already added')
+    const list = [...keys, k]
+    await kv.set('licences', list.map((x) => x.raw))
+    setKeys(list)
+    return k
+  }, [install, keys])
 
   const value: Ctx = {
     ready, settings, updateSettings, firms, db, profile, version, bump, switchFirm, createFirm, refreshProfile,
-    renameFirmEntry, install, licence,
+    renameFirmEntry, install, licence, licenceKeys: keys, addLicenceKey,
   }
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>
 }

@@ -74,7 +74,6 @@ export default function PartyForm() {
               ))}
             </div>
           )}
-          <p className="small muted" style={{ margin: 0 }}>Full ledger statement with payments comes with the accounting module.</p>
         </div>
       </>
     )

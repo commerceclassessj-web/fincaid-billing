@@ -1,7 +1,10 @@
+import GstReports, { Gstr2bReport, OutstandingReport, RegistersReport } from './pages/GstReports'
 import type { ComponentType } from 'react'
 import { HashRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { BottomNav, ToastHost } from './components/ui'
+import { AppLock } from './components/AppLock'
 import Backup from './pages/Backup'
+import Security from './pages/Security'
 import EntryForm from './pages/EntryForm'
 import EntryView from './pages/EntryView'
 import Ledgers, { LedgerEdit, LedgerStatement } from './pages/Ledgers'
@@ -74,9 +77,14 @@ function Gate() {
         <Route path="/reports/bs" element={<BalanceSheetReport />} />
         <Route path="/reports/daybook" element={<DayBookReport />} />
         <Route path="/reports/stock" element={<StockSummaryReport />} />
+        <Route path="/reports/gst" element={<GstReports />} />
+        <Route path="/reports/registers" element={<RegistersReport />} />
+        <Route path="/reports/gst2b" element={<Gstr2bReport />} />
+        <Route path="/reports/outstanding" element={<OutstandingReport />} />
         <Route path="/firms" element={<Firms />} />
         <Route path="/missing" element={<MissingNumbers />} />
         <Route path="/backup" element={<Backup />} />
+        <Route path="/settings/security" element={<Security />} />
         <Route path="/licence" element={<Licence />} />
         <Route path="/settings/appearance" element={<Appearance />} />
         <Route path="/settings/home" element={<HomeCards />} />
@@ -94,7 +102,7 @@ export default function App() {
   return (
     <AppProvider>
       <HashRouter>
-        <Gate />
+        <AppLock><Gate /></AppLock>
         <ToastHost />
       </HashRouter>
     </AppProvider>

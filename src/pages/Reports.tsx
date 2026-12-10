@@ -13,6 +13,7 @@ import { useFirm } from '../state/app'
 
 const ROWS: { to: string; icon: string; label: string; sub: string; full?: boolean }[] = [
   { to: '/reports/gst', icon: 'percent', label: 'GST reports', sub: 'GSTR-1, GSTR-3B, HSN summary, Excel and JSON' },
+  { to: '/reports/gst2b', icon: 'check', label: 'GSTR-2B match', sub: 'Supplier invoices on the portal vs your purchases' },
   { to: '/reports/registers', icon: 'bill', label: 'Sales and purchase register', sub: 'Bill-wise list with tax, Excel export' },
   { to: '/reports/stock', icon: 'box', label: 'Stock summary', sub: 'Quantity and value of every item' },
   { to: '/reports/outstanding', icon: 'users', label: 'Outstanding', sub: 'Receivable and payable by party' },

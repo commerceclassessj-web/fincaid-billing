@@ -48,6 +48,13 @@ export default function Home() {
         <h1>{greet}</h1>
         <p>FY 20{fyOf(todayIso()).label} {profile.gstin ? `· GSTIN ${profile.gstin}` : ''}</p>
       </div>
+      {licence.status === 'licensed' && licence.daysLeft <= 7 && (
+        <Link to="/licence" className="card float row" style={{ padding: '12px 14px' }}>
+          <span style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--warn-bg)', color: 'var(--warn)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Icon name="clock" size={18} /></span>
+          <div className="grow small" style={{ lineHeight: 1.35 }}><b>Licence ends in {licence.daysLeft} day{licence.daysLeft === 1 ? '' : 's'}</b><br /><span className="muted">Renew now to avoid the watermark</span></div>
+          <span className="link small">Renew</span>
+        </Link>
+      )}
       {licence.status !== 'licensed' && (
         <Link to="/licence" className="card float row" style={{ padding: '12px 14px' }}>
           <span style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--warn-bg)', color: 'var(--warn)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Icon name="clock" size={18} /></span>

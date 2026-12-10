@@ -22,6 +22,7 @@ export interface FirmProfile {
   businessType: 'goods' | 'services' | 'both'
   trackStock: boolean
   showReverseCharge: boolean
+  einvoice?: boolean   // e-invoicing (IRN) applies
   mode: 'billing' | 'full'   // billing = simple invoicing + stock; full = complete accounting
   logo: string       // data URL
   signature: string  // data URL
@@ -136,7 +137,15 @@ export interface Voucher {
   bill_discount_pct: number
   due_date: string | null
   source_id: number | null
+  einv?: string | null
 }
+
+export interface EinvInfo {
+  irn?: string; ackNo?: string; ackDt?: string; signedQr?: string
+  ewbNo?: string; ewbDt?: string; ewbValid?: string
+  transport?: TransportInfo
+}
+export interface TransportInfo { mode: '1' | '2' | '3' | '4'; vehicleNo: string; distance: number; transporterId: string; transporterName: string; docNo: string; docDate: string }
 
 export interface PartySnapshot {
   name: string; gstin: string; address: string; state_code: string; phone: string; reg_type: string

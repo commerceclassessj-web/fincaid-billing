@@ -1,38 +1,46 @@
 import { useState } from 'react'
 import { BRAND } from '../config/brand'
-import { TopBar, toast } from '../components/ui'
+import { Field, TopBar, toast } from '../components/ui'
 import { FirmDb } from '../db/firmDb'
 import { getProfile } from '../db/repo'
 import { download, isNative, safeName } from '../lib/exporter'
 import { kv } from '../lib/kv'
+import { decryptBytes, encryptBytes } from '../lib/secure'
 import { todayIso } from '../lib/gst'
 import { useApp, useFirm, type FirmEntry } from '../state/app'
 
 // Backup file: a small header line then the firm's SQLite bytes.
 const MAGIC = 'FINCAID-BACKUP-1\n'
+const MAGIC_LOCKED = 'FINCAID-BACKUP-2\n'   // same, AES-GCM encrypted with the backup password
 
 export default function Backup() {
   const { db, profile } = useFirm()
   const { firms, switchFirm, licence } = useApp()
   const [busy, setBusy] = useState(false)
+  const [pw, setPw] = useState('')
+  const [pending, setPending] = useState<File | null>(null)
+  const [restorePw, setRestorePw] = useState('')
 
   const backup = async () => {
+    if (pw && pw.length < 6) { toast('Password needs at least 6 characters'); return }
     await db.flush()
-    const bytes = db.export()
-    const head = new TextEncoder().encode(MAGIC)
+    const bytes = pw ? await encryptBytes(db.export(), pw) : db.export()
+    const head = new TextEncoder().encode(pw ? MAGIC_LOCKED : MAGIC)
     const out = new Uint8Array(head.length + bytes.length)
     out.set(head); out.set(bytes, head.length)
     download(new Blob([out], { type: 'application/octet-stream' }), `${safeName(profile.name)}_${todayIso()}.${BRAND.backupExt}`)
-    toast('Backup file saved')
+    toast(pw ? 'Backup saved with password' : 'Backup file saved')
   }
 
-  const restore = async (file: File) => {
+  const restore = async (file: File, password = '') => {
     setBusy(true)
     try {
       const buf = new Uint8Array(await file.arrayBuffer())
       const head = new TextDecoder().decode(buf.slice(0, MAGIC.length))
-      if (head !== MAGIC) throw new Error('This is not a Fincaid backup file')
-      const bytes = buf.slice(MAGIC.length)
+      if (head !== MAGIC && head !== MAGIC_LOCKED) throw new Error('This is not a Fincaid backup file')
+      if (head === MAGIC_LOCKED && !password) { setPending(file); return }
+      const bytes = head === MAGIC_LOCKED ? await decryptBytes(buf.slice(MAGIC.length), password) : buf.slice(MAGIC.length)
+      setPending(null); setRestorePw('')
       const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36)
       const fdb = await FirmDb.fromBytes(id, bytes)
       const p = getProfile(fdb)
@@ -68,8 +76,21 @@ export default function Backup() {
             <input type="file" accept={isNative() ? undefined : `.${BRAND.backupExt}`} hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void restore(f); e.target.value = '' }} />
           </label>
         </div>
+        <div className="card form">
+          <Field label="Backup password (optional)" hint="If set, the file can only be opened with this password. There is no way to recover a forgotten password."><input className="input" type="password" aria-label="Backup password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Leave empty for no password" /></Field>
+        </div>
+        {pending && (
+          <div className="card form">
+            <div className="banner info">This backup is protected. Enter its password.</div>
+            <Field label="Password of this backup"><input className="input" type="password" aria-label="Restore password" value={restorePw} onChange={(e) => setRestorePw(e.target.value)} /></Field>
+            <div className="grid2">
+              <button className="btn" onClick={() => { setPending(null); setRestorePw('') }}>Cancel</button>
+              <button className="btn primary" disabled={!restorePw || busy} onClick={() => void restore(pending, restorePw)}>Restore</button>
+            </div>
+          </div>
+        )}
         <div className="card small muted">
-          Your data is stored only on this device. Keep a backup file somewhere safe (phone storage, pen drive, WhatsApp to yourself). Google Drive backup and automatic daily backups come in the backup phase.
+          Your data is stored only on this device. Keep a backup file somewhere safe (phone storage, pen drive, WhatsApp to yourself, or your own Google Drive from the share sheet). With a password the file is encrypted (AES-256), so it is safe even if someone else gets it.
         </div>
       </div>
     </>

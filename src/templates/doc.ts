@@ -12,6 +12,7 @@ export interface DocData {
   watermark: string | null
   copyLabel: string
   upiQr: string | null
+  einv?: { irn?: string; ackNo?: string; ackDt?: string; ewbNo?: string; ewbDt?: string; qr: string | null } | null
 }
 
 export const isUnreg = (d: DocData) => d.profile.gstType === 'unregistered'

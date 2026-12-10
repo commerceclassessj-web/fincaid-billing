@@ -26,6 +26,7 @@ const GROUPS: { title: string; rows: { to: string; icon: string; label: string; 
   ] },
   { title: 'Data and licence', rows: [
     { to: '/backup', icon: 'backup', label: 'Backup and restore', sub: 'Save or restore your data file' },
+    { to: '/settings/security', icon: 'key', label: 'App lock', sub: 'PIN to open the app' },
     { to: '/licence', icon: 'key', label: 'Licence', sub: 'Trial status and licence key' },
   ] },
 ]

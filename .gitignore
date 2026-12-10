@@ -27,3 +27,4 @@ dist-single
 # signing keys never go in git
 *.jks
 *.keystore
+dist-activator

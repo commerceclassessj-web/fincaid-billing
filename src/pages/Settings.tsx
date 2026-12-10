@@ -146,6 +146,7 @@ export function FirmProfileSettings() {
             <Seg value={p.mode} onChange={(v) => set({ mode: v })} options={[{ v: 'billing', l: 'Billing only' }, { v: 'full', l: 'Full accounting' }]} />
           </Field>
           {p.businessType !== 'services' && <Toggle label="Track stock" checked={p.trackStock} onChange={(v) => set({ trackStock: v })} />}
+          {p.gstType === 'regular' && <Toggle label="E-invoicing applies to this firm" sub="Needed when yearly turnover crossed ₹5 crore in any year since 2017-18. Shows e-invoice JSON and IRN fields on B2B bills" checked={!!p.einvoice} onChange={(v) => set({ einvoice: v })} />}
           {p.gstType === 'regular' && <Toggle label="Reverse charge option on sales bills" sub="Turn on only if you supply services notified under reverse charge" checked={p.showReverseCharge} onChange={(v) => set({ showReverseCharge: v })} />}
         </div>
         <div className="card form">

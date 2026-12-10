@@ -1,11 +1,13 @@
 import QRCode from 'qrcode'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { EinvPanel } from '../components/EinvPanel'
 import { Icon } from '../components/Icon'
 import { TopBar, toast } from '../components/ui'
 import { cancelVoucher, getInvoiceSettings, getVoucher, partyBalance, settledAmount } from '../db/repo'
 import { VOUCHER_LABEL, type PartySnapshot, type TemplateId } from '../db/types'
 import { dataUrlToBlob, download, isNative, nodeToPdf, nodeToPng, printWithPage, safeName, shareFile } from '../lib/exporter'
+import { parseEinv } from '../lib/einvoice'
 import { money } from '../lib/gst'
 import { useFirm } from '../state/app'
 import { DocRenderer } from '../templates/Templates'
@@ -40,6 +42,13 @@ export default function VoucherView() {
     } else setQr(null)
   }, [v, profile, due])
 
+  const einv = useMemo(() => (v ? parseEinv(v) : {}), [v])
+  const [irnQr, setIrnQr] = useState<string | null>(null)
+  useEffect(() => {
+    if (einv.signedQr) QRCode.toDataURL(einv.signedQr, { margin: 1, width: 300, errorCorrectionLevel: 'L' }).then(setIrnQr).catch(() => setIrnQr(null))
+    else setIrnQr(null)
+  }, [einv.signedQr])
+
   useLayoutEffect(() => {
     const fit = () => {
       if (!wrapRef.current || !docRef.current) return
@@ -53,7 +62,7 @@ export default function VoucherView() {
     if (wrapRef.current) ro.observe(wrapRef.current)
     if (docRef.current) ro.observe(docRef.current)
     return () => ro.disconnect()
-  }, [info.widthPx, template, qr])
+  }, [info.widthPx, template, qr, irnQr])
 
   if (v && ['receipt', 'payment', 'journal', 'contra', 'stock_journal', 'stock_audit'].includes(v.type)) return <Navigate to={`/entry/${v.id}`} replace />
   if (!v) return <><TopBar title="Not found" /><div className="page"><div className="card empty">This document does not exist.</div></div></>
@@ -64,6 +73,7 @@ export default function VoucherView() {
     prevBalance: v.party_id ? partyBalance(db, v.party_id, v.id) : 0,
     watermark: v.status === 'cancelled' ? 'CANCELLED' : licence.status === 'licensed' ? null : licence.watermark,
     copyLabel, upiQr: qr,
+    einv: einv.irn || einv.ewbNo ? { irn: einv.irn, ackNo: einv.ackNo, ackDt: einv.ackDt, ewbNo: einv.ewbNo, ewbDt: einv.ewbDt, qr: irnQr } : null,
   }
   const fileBase = safeName(`${VOUCHER_LABEL[v.type]}_${v.number}`)
   const shareText = `${VOUCHER_LABEL[v.type]} ${v.number} from ${profile.name}, amount ${money(v.total)}`
@@ -125,6 +135,7 @@ export default function VoucherView() {
           <button className="btn" onClick={whatsapp}>WhatsApp message</button>
           <button className="btn" onClick={() => (isNative() ? run('pdf') : printWithPage(info.pdf, info.widthPx))}><Icon name="print" size={18} /> Print</button>
         </div>
+        <EinvPanel db={db} profile={profile} v={v} lines={v.lines} party={party} onSaved={bump} />
         <div className="card no-print">
           <h2>More actions</h2>
           <div className="grid2">
