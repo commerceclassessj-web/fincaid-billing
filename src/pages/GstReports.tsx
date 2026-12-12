@@ -60,7 +60,7 @@ export default function GstReports() {
         <TopBar title="GST reports" sub={`Composition · ${label(p)}`} />
         <div className="page" style={{ paddingBottom: 140 }}>
           {picker}
-          <ShareDoc fileName={`CMP08_${fileTag}`} shareText={`CMP-08 working of ${profile.name}, ${label(p)}`}>
+          <ShareDoc excel={false} fileName={`CMP08_${fileTag}`} shareText={`CMP-08 working of ${profile.name}, ${label(p)}`}>
             <ReportPage firm={head.firm} sub={head.sub} title="CMP-08 working" period={label(p)}>
               <table>
                 <tbody>
@@ -147,7 +147,7 @@ export default function GstReports() {
             <button className="btn" onClick={() => void r1Excel()}>Excel (all tables)</button>
           </div>
           <div className="muted no-print" style={{ fontSize: '0.82em' }}>On gst.gov.in open Returns → GSTR-1 → Prepare offline → Upload, and pick this JSON. Check the summary on the portal before you file.</div>
-          <ShareDoc fileName={`GSTR1_${fileTag}`} shareText={`GSTR-1 summary of ${profile.name}, ${label(p)}`}>
+          <ShareDoc excel={false} fileName={`GSTR1_${fileTag}`} shareText={`GSTR-1 summary of ${profile.name}, ${label(p)}`}>
             <ReportPage firm={head.firm} sub={head.sub} title="GSTR-1 summary" period={label(p)}>
               <table>
                 <thead><tr><th>Section</th><th className="n">Docs</th><th className="n">Taxable</th><th className="n">IGST</th><th className="n">CGST</th><th className="n">SGST</th><th className="n">Cess</th></tr></thead>
@@ -162,7 +162,7 @@ export default function GstReports() {
 
         {tab === 'r3b' && (<>
           <button className="btn no-print" onClick={() => void r3Excel()}>Excel</button>
-          <ShareDoc fileName={`GSTR3B_${fileTag}`} shareText={`GSTR-3B working of ${profile.name}, ${label(p)}`}>
+          <ShareDoc excel={false} fileName={`GSTR3B_${fileTag}`} shareText={`GSTR-3B working of ${profile.name}, ${label(p)}`}>
             <ReportPage firm={head.firm} sub={head.sub} title="GSTR-3B working" period={label(p)}>
               <table>
                 <thead><tr><th>Table</th><th className="n">Taxable</th><th className="n">IGST</th><th className="n">CGST</th><th className="n">SGST</th><th className="n">Cess</th></tr></thead>
@@ -186,7 +186,7 @@ export default function GstReports() {
         </>)}
 
         {tab === 'hsn' && (
-          <ShareDoc fileName={`HSN_${fileTag}`} shareText={`HSN summary of ${profile.name}, ${label(p)}`}>
+          <ShareDoc excel={false} fileName={`HSN_${fileTag}`} shareText={`HSN summary of ${profile.name}, ${label(p)}`}>
             <ReportPage firm={head.firm} sub={head.sub} title="HSN summary (Table 12)" period={label(p)}>
               {([['B2B', r1!.hsnB2b], ['B2C', r1!.hsnB2c]] as const).map(([k, rows]) => rows.length > 0 && (
                 <div key={k}>
@@ -200,7 +200,7 @@ export default function GstReports() {
         )}
 
         {tab === 'docs' && (
-          <ShareDoc fileName={`Docs_${fileTag}`} shareText={`Documents issued, ${label(p)}`}>
+          <ShareDoc excel={false} fileName={`Docs_${fileTag}`} shareText={`Documents issued, ${label(p)}`}>
             <ReportPage firm={head.firm} sub={head.sub} title="Documents issued (Table 13)" period={label(p)}>
               <table><thead><tr><th>Document</th><th>From</th><th>To</th><th className="n">Total</th><th className="n">Cancelled</th></tr></thead>
                 <tbody>{r1!.docs.map((d, i) => <tr key={i}><td>{d.type === 'sale' ? 'Invoices' : d.type === 'sale_return' ? 'Credit notes' : 'Debit notes'}</td><td>{d.lo}</td><td>{d.hi}</td><td className="n">{d.total}</td><td className="n">{d.cancel}</td></tr>)}</tbody></table>
@@ -240,7 +240,7 @@ export function RegistersReport() {
           <button type="button" className={`chip ${kind === 'purchase' ? 'ok' : ''}`} onClick={() => setKind('purchase')}>Purchase</button>
         </div>
         <PeriodBar value={p} onChange={setP} />
-        <ShareDoc fileName={`${title.replace(' ', '_')}_${p.to}`} shareText={`${title} of ${profile.name}, ${range}`}>
+        <ShareDoc excel={false} fileName={`${title.replace(' ', '_')}_${p.to}`} shareText={`${title} of ${profile.name}, ${range}`}>
           <ReportPage firm={profile.name} sub={profile.gstin ? `GSTIN ${profile.gstin}` : ''} title={title} period={range}>
             <table>
               <thead><tr><th>Date</th><th>No.</th><th>Party</th><th className="n">Taxable</th><th className="n">Tax</th><th className="n">Total</th></tr></thead>
@@ -281,7 +281,7 @@ export function OutstandingReport() {
     <>
       <TopBar title="Outstanding" sub={`To receive ₹ ${fmt(sum(recv))} · To pay ₹ ${fmt(-sum(pay))}`} right={<button className="btn small" onClick={() => void xls()}>Excel</button>} />
       <div className="page" style={{ paddingBottom: 140 }}>
-        <ShareDoc fileName={`Outstanding_${todayIso()}`} shareText={`Outstanding of ${profile.name} as on ${asOn}`}>
+        <ShareDoc excel={false} fileName={`Outstanding_${todayIso()}`} shareText={`Outstanding of ${profile.name} as on ${asOn}`}>
           <ReportPage firm={profile.name} sub={profile.gstin ? `GSTIN ${profile.gstin}` : ''} title="Outstanding" period={`As on ${asOn}`}>
             {block('Receivable (debtors)', recv, 1)}
             {block('Payable (creditors)', pay, -1)}

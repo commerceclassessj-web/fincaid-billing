@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { BarcodeScanner } from '../components/BarcodeScanner'
 import { Field, NumInput, Seg, Toggle, TopBar, toast } from '../components/ui'
 import { deleteItem, getItem, itemLedger, saveItem } from '../db/repo'
 import { UNITS, type Item } from '../db/types'
@@ -22,12 +23,16 @@ export default function ItemForm() {
   const [editing, setEditing] = useState(!existing)
   const [it, setIt] = useState<Draft>(existing ? { ...existing } : { ...empty(), kind: profile.businessType === 'services' ? 'service' : 'goods', track_stock: profile.trackStock ? 1 : 0 })
   const set = (x: Partial<Draft>) => setIt((o) => ({ ...o, ...x }))
+  const [scan, setScan] = useState(false)
+  const ft = profile.features ?? {}
   const ledger = useMemo(() => (existing ? itemLedger(db, existing.id) : []), [db, existing?.id, version]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = () => {
     if (!it.name.trim()) return toast('Enter item name')
     if (it.hsn && !/^\d{4,8}$/.test(it.hsn)) return toast('HSN/SAC should be 4 to 8 digits')
-    const newId = saveItem(db, { ...it, name: it.name.trim(), hsn: it.hsn || null })
+    if (it.alt_unit && !(Number(it.alt_factor) > 0)) return toast('Enter how many main units make one second unit')
+    if (it.barcode && db.get('SELECT id FROM items WHERE barcode = ? AND id != ?', [it.barcode, it.id ?? -1])) return toast('Another item has this barcode')
+    const newId = saveItem(db, { ...it, name: it.name.trim(), hsn: it.hsn || null, barcode: it.barcode?.trim() || null, alt_unit: it.alt_unit || null, alt_factor: it.alt_unit ? Number(it.alt_factor) : null })
     bump()
     toast('Item saved')
     if (existing) setEditing(false)
@@ -85,6 +90,16 @@ export default function ItemForm() {
           {profile.gstType !== 'unregistered' && <Toggle label="Prices include GST" checked={!!it.price_incl_tax} onChange={(v) => set({ price_incl_tax: v ? 1 : 0 })} />}
           <Field label="MRP / list price (optional)" hint="Can be printed as a column on invoices (Invoice design)"><NumInput className="input" value={it.mrp ?? 0} onChange={(n) => set({ mrp: n || null })} /></Field>
         </div>
+        {it.kind === 'goods' && (ft.barcode || ft.altUnit) && (
+          <div className="card form">
+            {ft.barcode && <Field label="Barcode"><div className="row" style={{ gap: 8 }}><input className="input grow" aria-label="Barcode" value={it.barcode ?? ''} onChange={(e) => set({ barcode: e.target.value.trim() })} /><button type="button" className="btn small" onClick={() => setScan(true)}>Scan</button></div></Field>}
+            {ft.altUnit && <div className="grid2">
+              <Field label="Second unit"><select aria-label="Second unit" value={it.alt_unit ?? ''} onChange={(e) => set({ alt_unit: e.target.value || null })}><option value="">None</option>{UNITS.filter((u) => u !== it.unit).map((u) => <option key={u}>{u}</option>)}</select></Field>
+              {it.alt_unit && <Field label={`1 ${it.alt_unit} = how many ${it.unit}`}><NumInput className="input" aria-label="Units per second unit" value={it.alt_factor ?? 0} onChange={(n) => set({ alt_factor: n })} /></Field>}
+            </div>}
+          </div>
+        )}
+        {scan && <BarcodeScanner onCode={(c) => { set({ barcode: c }); setScan(false) }} onClose={() => setScan(false)} />}
         {it.kind === 'goods' && (
           <div className="card form">
             <Toggle label="Track stock" checked={!!it.track_stock} onChange={(v) => set({ track_stock: v ? 1 : 0 })} />

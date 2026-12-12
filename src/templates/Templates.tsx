@@ -72,6 +72,14 @@ function BankBlock({ d, compact }: { d: DocData; compact?: boolean }) {
   )
 }
 
+/** Batch and expiry under an item name, when used. */
+function BatchNote({ l, inline }: { l: { batch_no?: string | null; expiry?: string | null }; inline?: boolean }) {
+  if (!l.batch_no && !l.expiry) return null
+  const exp = l.expiry ? `Exp ${l.expiry.slice(5, 7)}/${l.expiry.slice(2, 4)}` : ''
+  const t = [l.batch_no && `Batch ${l.batch_no}`, exp].filter(Boolean).join(' · ')
+  return inline ? <> ({t})</> : <div style={{ fontSize: '0.85em', color: '#64748B' }}>{t}</div>
+}
+
 /** IRN, acknowledgement, signed QR and e-way bill number, printed when the bill has them. */
 function EinvStrip({ d, small }: { d: DocData; small?: boolean }) {
   const e = d.einv
@@ -171,7 +179,7 @@ export function ClassicDoc({ d, a5 = false }: { d: DocData; a5?: boolean }) {
           <tbody>
             {items.map((l, i) => (
               <tr key={i}>
-                <td style={cell}>{i + 1}</td><td style={cell}>{l.description}</td>
+                <td style={cell}>{i + 1}</td><td style={cell}>{l.description}<BatchNote l={l} /></td>
                 {showHsn && <td style={cell}>{l.hsn}</td>}
                 {showMrp && <td style={num}>{l.mrp ? fmt(l.mrp) : ''}</td>}
                 <td style={num}>{l.qty} {l.unit}</td><td style={num}>{fmt(l.rate)}</td>
@@ -288,7 +296,7 @@ export function ModernDoc({ d, mono = false }: { d: DocData; mono?: boolean }) {
         <tbody>
           {items.map((l, i) => (
             <tr key={i}>
-              <td style={td}>{i + 1}</td><td style={td}><b>{l.description}</b>{l.discount_pct ? <div style={{ fontSize: 10, color: '#64748B' }}>Discount {l.discount_pct}%</div> : null}</td>
+              <td style={td}>{i + 1}</td><td style={td}><b>{l.description}</b><BatchNote l={l} />{l.discount_pct ? <div style={{ fontSize: 10, color: '#64748B' }}>Discount {l.discount_pct}%</div> : null}</td>
               {showHsn && <td style={td}>{l.hsn}</td>}{showMrp && <td style={td}>{l.mrp ? fmt(l.mrp) : ''}</td>}<td style={td}>{l.qty} {l.unit}</td><td style={td}>{fmt(l.rate)}</td>
               {!noTax && <td style={td}>{l.gst_rate}%</td>}<td style={{ ...td, textAlign: 'right', fontWeight: 700 }}>{fmt(v.bill_discount ? (l.gross ?? l.taxable) : l.amount)}</td>
             </tr>
@@ -342,7 +350,7 @@ export function ThermalDoc({ d, width }: { d: DocData; width: 302 | 219 }) {
       <div style={{ display: 'flex', fontWeight: 700 }}><span style={{ flex: 1 }}>Item</span><span style={{ width: 40, textAlign: 'right' }}>Qty</span><span style={{ width: small ? 62 : 76, textAlign: 'right' }}>Amt</span></div>
       {itemLines(d).map((l, i) => (
         <div key={i} style={{ marginTop: 3 }}>
-          <div>{l.description}</div>
+          <div>{l.description}<BatchNote l={l} inline /></div>
           <div style={{ display: 'flex' }}><span style={{ flex: 1 }}>{fmt(l.rate)}{v.tax_mode !== 'none' ? ` @${l.gst_rate}%` : ''}</span><span style={{ width: 40, textAlign: 'right' }}>{l.qty}</span><span style={{ width: small ? 62 : 76, textAlign: 'right' }}>{fmt(v.bill_discount ? (l.gross ?? l.taxable) : l.amount)}</span></div>
         </div>
       ))}

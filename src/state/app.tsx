@@ -7,6 +7,7 @@ import { defaultInvoiceSettings } from '../db/defaults'
 import type { Series } from '../lib/numbering'
 import type { FirmProfile, TemplateId } from '../db/types'
 import { kv } from '../lib/kv'
+import { runAutoBackup } from '../lib/autoBackup'
 import { todayIso } from '../lib/gst'
 import { LICENCE_PUBLIC_KEYS } from '../config/licenceKeys'
 import { licenceState, readKey, type LicenceKey, type LicenceState } from '../lib/licence'
@@ -127,9 +128,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     document.querySelector('meta[name=theme-color]')?.setAttribute('content', t.accent)
   }, [settings])
 
+  // daily automatic backup when a firm opens
+  useEffect(() => { if (db) void runAutoBackup(db, db.firmId).catch(() => {}) }, [db])
+
   // save pending changes when the app is hidden or closed
   useEffect(() => {
-    const h = () => { if (document.visibilityState === 'hidden') void db?.flush() }
+    const h = () => { if (document.visibilityState === 'hidden' && db) void db.flush().then(() => runAutoBackup(db, db.firmId)).catch(() => {}) }
     document.addEventListener('visibilitychange', h)
     window.addEventListener('pagehide', h)
     return () => { document.removeEventListener('visibilitychange', h); window.removeEventListener('pagehide', h) }

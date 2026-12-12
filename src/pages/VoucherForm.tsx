@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { BarcodeScanner } from '../components/BarcodeScanner'
 import { GstinField } from '../components/GstinField'
 import { Icon } from '../components/Icon'
 import { Field, NumInput, Seg, Sheet, Toggle, TopBar, initials, toast } from '../components/ui'
 import {
   SALE_SIDE, computeDraft, getInvoiceSettings, getParty, getSeriesMap, getVoucher, lastRate, listItems, listParties, listVouchers,
-  missingNumbers, nextSeq, partyBalance, returnedQty, saveItem, saveParty, saveVoucher, type DraftLine, type VoucherDraft,
+  batchStock, missingNumbers, nextSeq, partyBalance, returnedQty, saveItem, saveParty, saveVoucher, type DraftLine, type VoucherDraft,
 } from '../db/repo'
 import { UNITS, VOUCHER_LABEL, type Party, type PartySnapshot, type VoucherType } from '../db/types'
 import { GST_RATES, checkGstin, fmt, fmtDate, fyOf, money, stateLabel, stateOptions, todayIso } from '../lib/gst'
@@ -56,6 +57,7 @@ export default function VoucherForm() {
       base.lines = src.lines.map((l) => ({
         kind: l.kind ?? 'item', item_id: l.item_id, description: l.description, hsn: l.hsn ?? '', unit: l.unit ?? '', qty: l.qty, rate: l.rate,
         discount_pct: l.discount_pct, price_incl_tax: l.price_incl_tax, gst_rate: l.gst_rate, cess_rate: l.cess_rate, mrp: l.mrp ?? null,
+        batch_no: l.batch_no ?? null, expiry: l.expiry ?? null, unit_factor: l.unit_factor ?? 1,
         source_line_id: editing ? l.source_line_id : l.id,
       }))
       if (editing) {
@@ -95,6 +97,9 @@ export default function VoucherForm() {
   const [picker, setPicker] = useState<'party' | 'item' | 'source' | null>(null)
   const [openLine, setOpenLine] = useState<number | null>(null)
   const [showMore, setShowMore] = useState(false)
+  const [scan, setScan] = useState(false)
+  const [code, setCode] = useState('')
+  const ft = profile.features ?? {}
   const set = (x: Partial<VoucherDraft>) => setD((o) => ({ ...o, ...x }))
   const setLine = (i: number, x: Partial<DraftLine>) => setD((o) => ({ ...o, lines: o.lines.map((l, j) => (j === i ? { ...l, ...x } : l)) }))
   const removeLine = (i: number) => setD((o) => ({ ...o, lines: o.lines.filter((_, j) => j !== i) }))
@@ -109,6 +114,8 @@ export default function VoucherForm() {
   const gaps = useMemo(() => (internalNo ? [] : missingNumbers(db, d.type, fyOf(d.date).label).filter((g) => g.series === series.id)), [db, d.type, d.date, series.id, internalNo])
   const balance = d.party_id ? partyBalance(db, d.party_id, d.id) : 0
   const stock = useMemo(() => new Map(listItems(db).map((i) => [i.id, i])), [db])
+  const bstock = useMemo(() => (profile.features?.batch ? batchStock(db) : []), [db, profile.features?.batch])
+  const batchesOf = (itemId: number) => bstock.filter((b) => b.item_id === itemId && b.qty > 0)
   const items = d.lines.map((l, i) => ({ l, i })).filter((x) => x.l.kind === 'item')
   const charges = d.lines.map((l, i) => ({ l, i })).filter((x) => x.l.kind === 'charge')
   const canPickSource = d.party_id && (isReturn(d.type) || d.type === 'sale')
@@ -119,6 +126,19 @@ export default function VoucherForm() {
     else set({ party_id: p.id, party: snap(p), place_of_supply: p.state_code || profile.stateCode, due_date: d.type === 'sale' && p.credit_days ? addDays(d.date, p.credit_days) : d.due_date })
     setPicker(null)
   }
+  const byBarcode = (c: string) => {
+    const it = c && db.get<{ id: number }>('SELECT id FROM items WHERE barcode = ? AND active = 1', [c.trim()])
+    if (it) addItem(it.id); else toast(`No item with barcode ${c}`)
+    setCode('')
+  }
+  const changeUnit = (i: number, alt: boolean) => {
+    const l = d.lines[i]
+    const it = l.item_id ? stock.get(l.item_id) : undefined
+    if (!it?.alt_unit || !it.alt_factor) return
+    const f = alt ? it.alt_factor : 1
+    const old = l.unit_factor || 1
+    setLine(i, { unit: alt ? it.alt_unit : it.unit, unit_factor: f, rate: Math.round((l.rate / old) * f * 100) / 100 })
+  }
   const addItem = (itemId: number) => {
     const it = stock.get(itemId) ?? listItems(db).find((x) => x.id === itemId)
     if (!it) return
@@ -128,7 +148,7 @@ export default function VoucherForm() {
     setD((o) => ({ ...o, lines: [...o.lines, {
       kind: 'item', item_id: it.id, description: it.name, hsn: it.hsn ?? '', unit: it.unit, qty: 1,
       rate: last?.rate ?? (purchaseSide ? it.purchase_price : it.sale_price), discount_pct: 0, price_incl_tax: it.price_incl_tax,
-      gst_rate: it.gst_rate, cess_rate: it.cess_rate, mrp: it.mrp,
+      gst_rate: it.gst_rate, cess_rate: it.cess_rate, mrp: it.mrp, unit_factor: 1,
     }] }))
     toast(last ? `${it.name} added at last rate ₹${fmt(last.rate)} (${fmtDate(last.date)})` : `${it.name} added`)
   }
@@ -139,6 +159,7 @@ export default function VoucherForm() {
     const ls: DraftLine[] = src.lines.filter((l) => !isReturn(d.type) || l.kind === 'item').map((l) => ({
       kind: l.kind ?? 'item', item_id: l.item_id, description: l.description, hsn: l.hsn ?? '', unit: l.unit ?? '', qty: isReturn(d.type) ? 0 : l.qty,
       rate: l.rate, discount_pct: l.discount_pct, price_incl_tax: l.price_incl_tax, gst_rate: l.gst_rate, cess_rate: l.cess_rate, mrp: l.mrp ?? null,
+      batch_no: l.batch_no ?? null, expiry: l.expiry ?? null, unit_factor: l.unit_factor ?? 1,
       source_line_id: l.id, ...(isReturn(d.type) ? { max: l.qty - (done.get(l.id!) ?? 0) } : {}),
     }))
     set({
@@ -252,6 +273,14 @@ export default function VoucherForm() {
                   </div>
                 </div>
               </div>
+              {(ft.batch || ft.altUnit) && it && it.kind === 'goods' && (ft.batch || it.alt_unit) && (
+                <div className="row" style={{ marginTop: 8, gap: 8, flexWrap: 'wrap' }}>
+                  {ft.altUnit && it.alt_unit && it.alt_factor ? <label className="field" style={{ width: 120 }}><span>Unit</span><select className="input" aria-label={`Unit ${l.description}`} style={{ minHeight: 38 }} value={(l.unit_factor ?? 1) > 1 ? 'alt' : 'base'} onChange={(e) => changeUnit(i, e.target.value === 'alt')}><option value="base">{it.unit}</option><option value="alt">{it.alt_unit} ({it.alt_factor} {it.unit})</option></select></label> : null}
+                  {ft.batch && <label className="field" style={{ width: 120 }}><span>Batch</span><input className="input" aria-label={`Batch ${l.description}`} style={{ minHeight: 38 }} value={l.batch_no ?? ''} onChange={(e) => setLine(i, { batch_no: e.target.value.toUpperCase() })} list={`batches-${l.item_id}`} /></label>}
+                  {ft.batch && <label className="field" style={{ width: 130 }}><span>Expiry</span><input className="input" type="month" aria-label={`Expiry ${l.description}`} style={{ minHeight: 38 }} value={l.expiry ?? ''} onChange={(e) => setLine(i, { expiry: e.target.value })} /></label>}
+                  {ft.batch && <datalist id={`batches-${l.item_id}`}>{batchesOf(l.item_id!).map((b) => <option key={b.batch_no} value={b.batch_no}>{`${b.qty} left${b.expiry ? `, exp ${b.expiry}` : ''}`}</option>)}</datalist>}
+                </div>
+              )}
               {lowStock && <div className="chip warn" style={{ marginTop: 6 }}>Only {it!.stock} {it!.unit} in stock</div>}
               {max !== undefined && l.qty > max && <div className="chip bad" style={{ marginTop: 6 }}>More than sold ({max})</div>}
               <button className="link small" onClick={() => setOpenLine(openLine === i ? null : i)}>{openLine === i ? 'Hide' : 'More: name, GST, HSN, MRP'}</button>
@@ -274,6 +303,13 @@ export default function VoucherForm() {
           )
         })}
 
+        {ft.barcode && (!isReturn(d.type) || !d.source_id) && (
+          <div className="row" style={{ gap: 8 }}>
+            <input className="input grow" aria-label="Scan or type barcode" placeholder="Scan or type barcode, then Enter" value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); byBarcode(code) } }} />
+            <button className="btn" onClick={() => setScan(true)}>Camera</button>
+          </div>
+        )}
+        {scan && <BarcodeScanner onCode={(c) => { setScan(false); byBarcode(c) }} onClose={() => setScan(false)} />}
         {!isReturn(d.type) || !d.source_id ? (
           <button className="btn block" style={{ borderStyle: 'dashed', borderColor: 'var(--accent)', color: 'var(--accent)' }} onClick={() => setPicker('item')}>
             <Icon name="plus" /> Add item

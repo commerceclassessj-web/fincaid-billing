@@ -146,6 +146,12 @@ export function FirmProfileSettings() {
             <Seg value={p.mode} onChange={(v) => set({ mode: v })} options={[{ v: 'billing', l: 'Billing only' }, { v: 'full', l: 'Full accounting' }]} />
           </Field>
           {p.businessType !== 'services' && <Toggle label="Track stock" checked={p.trackStock} onChange={(v) => set({ trackStock: v })} />}
+          {p.businessType !== 'services' && <>
+            <div className="small" style={{ fontWeight: 700, marginTop: 6 }}>Optional item features</div>
+            <Toggle label="Batch and expiry" sub="Batch number and expiry month on each bill line; batch-wise stock with expiry alerts" checked={!!p.features?.batch} onChange={(v) => set({ features: { ...p.features, batch: v } })} />
+            <Toggle label="Barcode" sub="Barcode on items; scan with the camera or a scanner to add items to a bill" checked={!!p.features?.barcode} onChange={(v) => set({ features: { ...p.features, barcode: v } })} />
+            <Toggle label="Second unit" sub="Sell or buy in another unit, e.g. 1 BOX = 12 PCS; stock stays in the main unit" checked={!!p.features?.altUnit} onChange={(v) => set({ features: { ...p.features, altUnit: v } })} />
+          </>}
           {p.gstType === 'regular' && <Toggle label="E-invoicing applies to this firm" sub="Needed when yearly turnover crossed ₹5 crore in any year since 2017-18. Shows e-invoice JSON and IRN fields on B2B bills" checked={!!p.einvoice} onChange={(v) => set({ einvoice: v })} />}
           {p.gstType === 'regular' && <Toggle label="Reverse charge option on sales bills" sub="Turn on only if you supply services notified under reverse charge" checked={p.showReverseCharge} onChange={(v) => set({ showReverseCharge: v })} />}
         </div>

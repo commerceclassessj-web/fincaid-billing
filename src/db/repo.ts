@@ -86,7 +86,7 @@ export function itemLedger(db: FirmDb, itemId: number) {
     ORDER BY v.date DESC, v.id DESC`, [itemId])
 }
 
-const ITEM_COLS = ['name', 'kind', 'hsn', 'unit', 'gst_rate', 'cess_rate', 'sale_price', 'purchase_price', 'mrp', 'price_incl_tax', 'opening_stock', 'low_stock', 'track_stock'] as const
+const ITEM_COLS = ['name', 'kind', 'hsn', 'unit', 'gst_rate', 'cess_rate', 'sale_price', 'purchase_price', 'mrp', 'price_incl_tax', 'opening_stock', 'low_stock', 'track_stock', 'barcode', 'alt_unit', 'alt_factor'] as const
 
 export function saveItem(db: FirmDb, it: Omit<Item, 'id' | 'active'> & { id?: number }): number {
   const vals = ITEM_COLS.map((c) => (it[c] ?? null) as SqlValue)
@@ -259,9 +259,9 @@ export function saveVoucher(db: FirmDb, profile: FirmProfile, d: VoucherDraft): 
     }
     for (const l of lines) {
       db.run(`INSERT INTO voucher_lines(voucher_id, kind, item_id, description, hsn, unit, qty, rate, discount_pct, price_incl_tax,
-        gst_rate, cess_rate, gross, taxable, cgst, sgst, igst, cess, amount, mrp, source_line_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        gst_rate, cess_rate, gross, taxable, cgst, sgst, igst, cess, amount, mrp, source_line_id, batch_no, expiry, unit_factor) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [id, l.kind, l.item_id, l.description, l.hsn || null, l.unit || null, l.qty, l.rate, l.discount_pct, l.price_incl_tax ? 1 : 0,
-        l.gst_rate, l.cess_rate, l.gross, l.taxable, l.cgst, l.sgst, l.igst, l.cess, l.amount, l.mrp ?? null, l.source_line_id ?? null])
+        l.gst_rate, l.cess_rate, l.gross, l.taxable, l.cgst, l.sgst, l.igst, l.cess, l.amount, l.mrp ?? null, l.source_line_id ?? null, l.batch_no || null, l.expiry || null, l.unit_factor || 1])
     }
     postTrade(db, id)
     return id
@@ -322,4 +322,13 @@ export function glance(db: FirmDb, from: string, to: string) {
   const payable = -parties.filter((p) => p.balance < 0).reduce((a, p) => a + p.balance, 0)
   const low = listItems(db).filter((i) => i.track_stock && i.kind === 'goods' && i.stock <= i.low_stock).length
   return { ...s, purchases, receivable, payable, lowStock: low }
+}
+
+/** Stock per batch (in the item's main unit), with expiry month. */
+export function batchStock(db: FirmDb) {
+  return db.all<{ item_id: number; name: string; unit: string; batch_no: string; expiry: string | null; qty: number; price: number }>(`
+    SELECT l.item_id, i.name, i.unit, l.batch_no, MAX(l.expiry) AS expiry, ROUND(SUM(${STOCK_MOVE_SQL}), 3) AS qty, i.purchase_price AS price
+    FROM voucher_lines l JOIN vouchers v ON v.id = l.voucher_id JOIN items i ON i.id = l.item_id
+    WHERE v.status = 'active' AND l.batch_no IS NOT NULL AND l.batch_no != ''
+    GROUP BY l.item_id, l.batch_no ORDER BY i.name, MAX(l.expiry)`)
 }

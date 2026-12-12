@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { BRAND } from '../config/brand'
 import { Field, TopBar, toast } from '../components/ui'
 import { FirmDb } from '../db/firmDb'
@@ -6,6 +6,8 @@ import { getProfile } from '../db/repo'
 import { download, isNative, safeName } from '../lib/exporter'
 import { kv } from '../lib/kv'
 import { decryptBytes, encryptBytes } from '../lib/secure'
+import { listAuto, markManualBackup, readAuto, runAutoBackup, type AutoEntry } from '../lib/autoBackup'
+import { fmtDate } from '../lib/gst'
 import { todayIso } from '../lib/gst'
 import { useApp, useFirm, type FirmEntry } from '../state/app'
 
@@ -20,6 +22,8 @@ export default function Backup() {
   const [pw, setPw] = useState('')
   const [pending, setPending] = useState<File | null>(null)
   const [restorePw, setRestorePw] = useState('')
+  const [auto, setAuto] = useState<AutoEntry[]>([])
+  useEffect(() => { void listAuto(db.firmId).then(setAuto) }, [db])
 
   const backup = async () => {
     if (pw && pw.length < 6) { toast('Password needs at least 6 characters'); return }
@@ -29,6 +33,7 @@ export default function Backup() {
     const out = new Uint8Array(head.length + bytes.length)
     out.set(head); out.set(bytes, head.length)
     download(new Blob([out], { type: 'application/octet-stream' }), `${safeName(profile.name)}_${todayIso()}.${BRAND.backupExt}`)
+    void markManualBackup(db.firmId)
     toast(pw ? 'Backup saved with password' : 'Backup file saved')
   }
 
@@ -89,6 +94,21 @@ export default function Backup() {
             </div>
           </div>
         )}
+        <div className="card">
+          <div className="row between"><h2 style={{ margin: 0 }}>Automatic daily backups</h2><button className="btn small" onClick={async () => { await runAutoBackup(db, db.firmId, true); setAuto(await listAuto(db.firmId)); toast('Backup taken') }}>Take now</button></div>
+          <div className="small muted" style={{ margin: '4px 0 8px' }}>The app keeps the last 7 days on this phone automatically. They protect against a bad update or a damaged file, but not against losing the phone, so also keep a backup file elsewhere.</div>
+          {auto.length === 0 ? <div className="small muted">None yet.</div> : (
+            <div className="list">
+              {auto.map((a) => (
+                <div key={a.date} className="list-row">
+                  <div className="grow"><div className="t">{fmtDate(a.date)}</div><div className="s">{Math.round(a.size / 1024)} KB</div></div>
+                  <button className="btn small" onClick={async () => download(new Blob([await readAuto(a.firmId, a.date)], { type: 'application/octet-stream' }), `${safeName(profile.name)}_${a.date}.${BRAND.backupExt}`)}>Save copy</button>
+                  <button className="btn small" disabled={busy} onClick={async () => { if (confirm(`Go back to the data of ${fmtDate(a.date)}? Entries made after it will be lost (a safety copy is kept).`)) void restore(new File([await readAuto(a.firmId, a.date)], 'auto.fcb')) }}>Restore</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="card small muted">
           Your data is stored only on this device. Keep a backup file somewhere safe (phone storage, pen drive, WhatsApp to yourself, or your own Google Drive from the share sheet). With a password the file is encrypted (AES-256), so it is safe even if someone else gets it.
         </div>

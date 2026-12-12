@@ -53,7 +53,7 @@ export default function More() {
           </div>
         </div>
       ))}
-      <p className="small muted" style={{ textAlign: 'center' }}>{BRAND.appName} · test version 0.4</p>
+      <p className="small muted" style={{ textAlign: 'center' }}>{BRAND.appName} · test version 0.5</p>
     </div>
   )
 }

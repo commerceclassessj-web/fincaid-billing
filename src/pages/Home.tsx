@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FirmSwitcher } from '../components/FirmSwitcher'
 import { Icon } from '../components/Icon'
 import { initials } from '../components/ui'
-import { fyOf, todayIso } from '../lib/gst'
+import { addDays, fyOf, todayIso } from '../lib/gst'
+import { lastManualBackup } from '../lib/autoBackup'
 import { useApp, useFirm } from '../state/app'
 
 export const ACTIONS: Record<string, { label: string; to: string; icon: string; bg: string; fg: string; bgD: string; fgD: string; full?: boolean }> = {
@@ -28,7 +29,12 @@ export const ACTIONS: Record<string, { label: string; to: string; icon: string; 
 export const DEFAULT_CARDS = ['sale', 'purchase', 'payin', 'payout', 'party', 'item', 'reports', 'gst', 'journal', 'ledgers']
 
 export default function Home() {
-  const { profile, licence, settings } = useFirm()
+  const { profile, licence, settings, db } = useFirm()
+  const [needBackup, setNeedBackup] = useState(false)
+  useEffect(() => {
+    const n = db.get<{ c: number }>('SELECT COUNT(*) AS c FROM vouchers')?.c ?? 0
+    void lastManualBackup(db.firmId).then((d) => setNeedBackup(n > 0 && (!d || d < addDays(todayIso(), -7))))
+  }, [db])
   const { firms } = useApp()
   const [switching, setSwitching] = useState(false)
   const cards = (settings.homeCards ?? DEFAULT_CARDS).filter((k) => ACTIONS[k] && (profile.mode === 'full' || !ACTIONS[k].full))
@@ -48,6 +54,13 @@ export default function Home() {
         <h1>{greet}</h1>
         <p>FY 20{fyOf(todayIso()).label} {profile.gstin ? `· GSTIN ${profile.gstin}` : ''}</p>
       </div>
+      {needBackup && (
+        <Link to="/backup" className="card float row" style={{ padding: '12px 14px' }}>
+          <span style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--info-bg)', color: 'var(--info)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Icon name="backup" size={18} /></span>
+          <div className="grow small" style={{ lineHeight: 1.35 }}><b>Keep a backup copy</b><br /><span className="muted">No backup file saved in the last 7 days</span></div>
+          <span className="link small">Back up</span>
+        </Link>
+      )}
       {licence.status === 'licensed' && licence.daysLeft <= 7 && (
         <Link to="/licence" className="card float row" style={{ padding: '12px 14px' }}>
           <span style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--warn-bg)', color: 'var(--warn)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Icon name="clock" size={18} /></span>

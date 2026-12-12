@@ -264,7 +264,7 @@ export function statement(db: FirmDb, key: string, from: string, to: string) {
 /* ---------- stock value ---------- */
 
 const MOVE = `CASE v.type WHEN 'purchase' THEN l.qty WHEN 'sale_return' THEN l.qty WHEN 'sale' THEN -l.qty WHEN 'purchase_return' THEN -l.qty
-  WHEN 'stock_journal' THEN l.qty WHEN 'stock_audit' THEN l.qty ELSE 0 END`
+  WHEN 'stock_journal' THEN l.qty WHEN 'stock_audit' THEN l.qty ELSE 0 END * COALESCE(l.unit_factor, 1)`
 export const STOCK_MOVE_SQL = MOVE
 
 /** Stock quantity per item on a date (inclusive), valued at each item's purchase price. */

@@ -120,3 +120,14 @@ MIGRATIONS.push(`
   ALTER TABLE vouchers ADD COLUMN einv TEXT;   -- JSON: irn, ack no/date, signed QR, e-way bill no/date
   CREATE INDEX ix_vouchers_source ON vouchers(source_id);
 `)
+
+// v4: optional item features: barcode, second unit, batch and expiry
+MIGRATIONS.push(`
+  ALTER TABLE items ADD COLUMN barcode TEXT;
+  ALTER TABLE items ADD COLUMN alt_unit TEXT;
+  ALTER TABLE items ADD COLUMN alt_factor REAL;     -- 1 alt unit = alt_factor base units
+  CREATE INDEX ix_items_barcode ON items(barcode);
+  ALTER TABLE voucher_lines ADD COLUMN batch_no TEXT;
+  ALTER TABLE voucher_lines ADD COLUMN expiry TEXT;  -- YYYY-MM
+  ALTER TABLE voucher_lines ADD COLUMN unit_factor REAL NOT NULL DEFAULT 1;   -- base units per line unit
+`)

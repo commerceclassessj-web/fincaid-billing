@@ -23,6 +23,7 @@ export interface FirmProfile {
   trackStock: boolean
   showReverseCharge: boolean
   einvoice?: boolean   // e-invoicing (IRN) applies
+  features?: { batch?: boolean; barcode?: boolean; altUnit?: boolean }   // optional item features, off by default
   mode: 'billing' | 'full'   // billing = simple invoicing + stock; full = complete accounting
   logo: string       // data URL
   signature: string  // data URL
@@ -79,6 +80,9 @@ export interface Item {
   low_stock: number
   track_stock: number
   active: number
+  barcode?: string | null
+  alt_unit?: string | null
+  alt_factor?: number | null
 }
 
 export interface VoucherLine {
@@ -103,6 +107,9 @@ export interface VoucherLine {
   igst: number
   cess: number
   amount: number
+  batch_no?: string | null
+  expiry?: string | null
+  unit_factor?: number
 }
 
 export interface Voucher {

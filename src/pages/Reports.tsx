@@ -5,7 +5,7 @@ import { PeriodBar } from '../components/PeriodBar'
 import { ReportPage, ShareDoc } from '../components/ShareDoc'
 import { TopBar } from '../components/ui'
 import { balanceSheet, dayBook, groupOf, profitAndLoss, trialBalance, type BsGroup, type PlLine } from '../db/accounts'
-import { listItems } from '../db/repo'
+import { batchStock, listItems } from '../db/repo'
 import { VOUCHER_LABEL } from '../db/types'
 import { fmt, fmtDate, round2 } from '../lib/gst'
 import { defaultPeriod, type Period } from '../lib/period'
@@ -195,7 +195,10 @@ export function DayBookReport() {
 }
 
 export function StockSummaryReport() {
-  const { db, version } = useFirm()
+  const { db, version, profile } = useFirm()
+  const batches = useMemo(() => (profile.features?.batch ? batchStock(db).filter((b) => Math.abs(b.qty) > 0.0005) : []), [db, version, profile.features?.batch])
+  const month = new Date().toISOString().slice(0, 7)
+  const soon = (() => { const d = new Date(); d.setMonth(d.getMonth() + 3); return d.toISOString().slice(0, 7) })()
   const h = useHead()
   const items = useMemo(() => listItems(db).filter((i) => i.kind === 'goods'), [db, version])
   const total = round2(items.reduce((a, i) => a + Math.max(0, i.stock) * i.purchase_price, 0))
@@ -212,6 +215,13 @@ export function StockSummaryReport() {
                 <tr className="tot"><td colSpan={3}>Total</td><td className="n">{fmt(total)}</td></tr>
               </tbody>
             </table>
+            {batches.length > 0 && (<>
+              <div style={{ fontWeight: 600, margin: '12px 0 4px' }}>Batch-wise stock</div>
+              <table>
+                <thead><tr><th>Item</th><th>Batch</th><th>Expiry</th><th className="n">Qty</th></tr></thead>
+                <tbody>{batches.map((b) => <tr key={`${b.item_id}|${b.batch_no}`}><td>{b.name}</td><td>{b.batch_no}</td><td>{b.expiry ? `${b.expiry.slice(5, 7)}/${b.expiry.slice(0, 4)}${b.expiry < month ? ' (expired)' : b.expiry <= soon ? ' (soon)' : ''}` : ''}</td><td className="n">{b.qty} {b.unit}</td></tr>)}</tbody>
+              </table>
+            </>)}
           </ReportPage>
         </ShareDoc>
       </div>
