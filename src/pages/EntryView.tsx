@@ -29,7 +29,7 @@ export default function EntryView() {
       <TopBar title={`${label} ${v.number}`} sub={<>{fmtDate(v.date)}{!stock && <> · {money(v.total)}</>}{cancelled && <span className="chip"> Cancelled</span>}</>}
         right={!cancelled && v.type !== 'stock_audit' ? <Link className="btn small" to={stock ? `/stock/${v.id}/edit` : `/entry/${v.id}/edit`}>Edit</Link> : undefined} />
       <div className="page" style={{ paddingBottom: 140 }}>
-        <ShareDoc fileName={`${label}_${v.number}`} shareText={`${label} ${v.number} from ${profile.name}${stock ? '' : `, ${money(v.total)}`}`}>
+        <ShareDoc excel={false} fileName={`${label}_${v.number}`} shareText={`${label} ${v.number} from ${profile.name}${stock ? '' : `, ${money(v.total)}`}`}>
           <ReportPage firm={profile.name} sub={firmSub} title={v.type === 'receipt' ? 'Payment Receipt' : v.type === 'payment' ? 'Payment Voucher' : `${label} Voucher`} period={`No. ${v.number} · Date ${fmtDate(v.date)}`}>
             {cancelled && <div style={{ textAlign: 'center', fontWeight: 800, color: '#B91C1C', marginBottom: 8 }}>CANCELLED</div>}
             {(v.type === 'receipt' || v.type === 'payment') && (

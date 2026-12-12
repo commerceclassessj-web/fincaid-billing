@@ -16,6 +16,7 @@ const GROUPS: { title: string; rows: { to: string; icon: string; label: string; 
     { to: '/items', icon: 'box', label: 'Items and stock', sub: 'Products, services, stock levels' },
     { to: '/firms', icon: 'users', label: 'Firms', sub: 'Switch, add or archive firms' },
     { to: '/settings/firm', icon: 'edit', label: 'Firm profile', sub: 'Name, GSTIN, address, bank, logo' },
+    { to: '/bulk-b2c', icon: 'bill', label: 'Month-end B2C bills', sub: 'Bills for each day’s small cash/UPI sales in one go' },
     { to: '/missing', icon: 'receipt', label: 'Skipped invoice numbers', sub: 'Numbers reserved for later entry' },
   ] },
   { title: 'Settings', rows: [
@@ -25,6 +26,7 @@ const GROUPS: { title: string; rows: { to: string; icon: string; label: string; 
     { to: '/settings/home', icon: 'home', label: 'Home cards', sub: 'Choose and order quick actions' },
   ] },
   { title: 'Data and licence', rows: [
+    { to: '/data', icon: 'doc', label: 'Excel import and export', sub: 'Bring in parties, items and old bills; export lists' },
     { to: '/backup', icon: 'backup', label: 'Backup and restore', sub: 'Save or restore your data file' },
     { to: '/settings/security', icon: 'key', label: 'App lock', sub: 'PIN to open the app' },
     { to: '/licence', icon: 'key', label: 'Licence', sub: 'Trial status and licence key' },

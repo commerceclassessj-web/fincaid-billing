@@ -9,9 +9,9 @@ export async function saveExcel(sheets: XSheet[], fileName: string, shareText = 
   const data = sheets.map((s) => {
     const rows = [] as { value?: string | number; type?: StringConstructor | NumberConstructor; fontWeight?: 'bold' }[][]
     if (s.title) rows.push([{ value: s.title, type: String, fontWeight: 'bold' }], [])
-    rows.push(s.head.map((h) => ({ value: h, type: String, fontWeight: 'bold' as const })))
+    if (s.head.length) rows.push(s.head.map((h) => ({ value: h, type: String, fontWeight: 'bold' as const })))
     for (const r of s.rows) rows.push(r.map((c) => (c === null || c === '' ? {} : typeof c === 'number' ? { value: c, type: Number } : { value: c, type: String })))
-    return { data: rows, sheet: s.name.slice(0, 31), columns: s.head.map((h, i) => ({ width: Math.max(10, Math.min(40, Math.max(h.length, ...s.rows.slice(0, 200).map((r) => String(r[i] ?? '').length)) + 2)) })) }
+    return { data: rows, sheet: s.name.slice(0, 31), columns: Array.from({ length: Math.max(s.head.length, ...s.rows.slice(0, 200).map((r) => r.length)) }, (_, i) => ({ width: Math.max(10, Math.min(40, Math.max((s.head[i] ?? '').length, ...s.rows.slice(0, 200).map((r) => String(r[i] ?? '').length)) + 2)) })) }
   })
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const blob = await writeXlsxFile(data as any).toBlob()

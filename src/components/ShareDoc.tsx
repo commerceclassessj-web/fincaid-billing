@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { dataUrlToBlob, download, isNative, nodeToPdf, nodeToPng, printWithPage, safeName, shareFile } from '../lib/exporter'
+import { saveExcel, type XCell } from '../lib/xlsx'
 import { Icon } from './Icon'
 import { toast } from './ui'
 
@@ -7,8 +8,8 @@ import { toast } from './ui'
  * A printable white document (A4 width) shown scaled on screen, with Share PDF / Share image / Download / Print.
  * Used for ledgers, reports and receipts.
  */
-export function ShareDoc({ children, fileName, shareText, width = 794, paper = 'a4', footer = true }: {
-  children: ReactNode; fileName: string; shareText: string; width?: number; paper?: 'a4' | 'a5' | 'roll'; footer?: boolean
+export function ShareDoc({ children, fileName, shareText, width = 794, paper = 'a4', footer = true, excel = true }: {
+  children: ReactNode; fileName: string; shareText: string; width?: number; paper?: 'a4' | 'a5' | 'roll'; footer?: boolean; excel?: boolean
 }) {
   const wrap = useRef<HTMLDivElement>(null)
   const doc = useRef<HTMLDivElement>(null)
@@ -42,6 +43,28 @@ export function ShareDoc({ children, fileName, shareText, width = 794, paper = '
       }
     } catch (e) { toast(`Could not create file: ${(e as Error).message}`) } finally { setBusy(false) }
   }
+  /** Excel straight from the tables on the page, so every report exports the same way. */
+  const toExcel = async () => {
+    if (!doc.current) return
+    const tables = [...doc.current.querySelectorAll('table')]
+    if (!tables.length) { toast('Nothing to export'); return }
+    const rows: XCell[][] = []
+    const title = doc.current.innerText.split('\n').filter(Boolean).slice(0, 4).join(' · ')
+    for (const t of tables) {
+      if (rows.length) rows.push([])
+      for (const tr of t.querySelectorAll('tr')) {
+        const cells: XCell[] = []
+        for (const c of tr.querySelectorAll('th,td')) {
+          const txt = (c as HTMLElement).innerText.trim()
+          const n = txt.replace(/,/g, '')
+          cells.push(/^-?\d+(\.\d+)?$/.test(n) && c.classList.contains('n') ? Number(n) : txt)
+          for (let k = 1; k < ((c as HTMLTableCellElement).colSpan || 1); k++) cells.push('')
+        }
+        rows.push(cells)
+      }
+    }
+    await saveExcel([{ name: fileName.slice(0, 31), title, head: [], rows }], `${base}.xlsx`, shareText)
+  }
   return (
     <>
       <div className="doc-wrap" ref={wrap}>
@@ -54,6 +77,7 @@ export function ShareDoc({ children, fileName, shareText, width = 794, paper = '
       <div className="grid2 no-print">
         <button className="btn" disabled={busy} onClick={() => run('pdf-dl')}><Icon name="file" size={18} /> Download PDF</button>
         <button className="btn" disabled={busy} onClick={() => (isNative() ? run('pdf') : printWithPage(paper, width))}><Icon name="print" size={18} /> Print</button>
+        {excel && <button className="btn" disabled={busy} onClick={() => void toExcel()}><Icon name="doc" size={18} /> Excel</button>}
       </div>
       {footer && (
         <div className="footer-bar no-print">

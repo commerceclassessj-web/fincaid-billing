@@ -187,6 +187,8 @@ export interface VoucherDraft {
   bill_discount_pct: number
   source_id: number | null
   lines: DraftLine[]
+  /** imported bills keep the number from the old software (no serial / series checks) */
+  fixed_number?: string
 }
 
 export const SALE_SIDE: VoucherType[] = ['sale', 'sale_return', 'quotation', 'proforma', 'challan']
@@ -224,15 +226,16 @@ export function saveVoucher(db: FirmDb, profile: FirmProfile, d: VoucherDraft): 
   const s = getSeries(db, d.type, d.series)
   const period = periodKey(s, d.date)
   const internal = d.type === 'purchase'
-  const seq = Math.round(d.seq)
-  if (!(seq > 0)) throw new Error('Serial number must be 1 or more')
-  const number = renderNumber(s, d.date, seq)
+  const fixed = d.fixed_number?.trim()
+  const seq: number | null = fixed ? null : Math.round(d.seq)
+  if (!fixed && !(seq! > 0)) throw new Error('Serial number must be 1 or more')
+  const number = fixed || renderNumber(s, d.date, seq!)
   if (SALE_SIDE.includes(d.type) || d.type === 'purchase_return') {
     if (number.length > 16) throw new Error('GST allows at most 16 characters in a document number')
   }
   const dup = db.get<{ id: number }>('SELECT id FROM vouchers WHERE type = ? AND fy = ? AND number = ?', [d.type, fy, number])
   if (dup && dup.id !== d.id) throw new Error(`Number ${number} is already used`)
-  if (!internal) checkChronology(db, { ...d, series: s.id, seq }, period)
+  if (!internal && !fixed) checkChronology(db, { ...d, series: s.id, seq: seq! }, period)
 
   const { mode, lines, totals, billDiscount } = computeDraft(profile, d)
   const head: SqlValue[] = [
