@@ -21,6 +21,7 @@ const GROUPS: { title: string; rows: { to: string; icon: string; label: string; 
   ] },
   { title: 'Settings', rows: [
     { to: '/settings/invoice', icon: 'doc', label: 'Invoice design', sub: 'Template, colour, what to show' },
+    { to: '/settings/portal', icon: 'key', label: 'E-way bill / e-invoice portal login', sub: 'Generate on the portal from inside the app' },
     { to: '/settings/numbering', icon: 'bill', label: 'Invoice numbering', sub: 'Prefix for each document type' },
     { to: '/settings/appearance', icon: 'gear', label: 'Appearance', sub: 'Theme colour, dark mode, text size' },
     { to: '/settings/home', icon: 'home', label: 'Home cards', sub: 'Choose and order quick actions' },

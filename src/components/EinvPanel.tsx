@@ -3,7 +3,10 @@ import type { FirmDb } from '../db/firmDb'
 import { getParty } from '../db/repo'
 import type { EinvInfo, FirmProfile, PartySnapshot, TransportInfo, Voucher, VoucherLine } from '../db/types'
 import { EINV_TYPES, EWB_TYPES, EWB_VEHICLE, buildEinvoice, buildEwayBill, einvBlock, ewbBlock, parseEinv, readPortalReply, type EinvInput } from '../lib/einvoice'
-import { safeName } from '../lib/exporter'
+import { isNative, safeName } from '../lib/exporter'
+import { loadPortalLogins } from '../lib/portalCreds'
+import { runPortal } from '../lib/portalBot'
+import { Link } from 'react-router-dom'
 import { todayIso } from '../lib/gst'
 import { saveJson } from '../lib/xlsx'
 import { Field, Seg, Sheet, toast } from './ui'
@@ -29,6 +32,15 @@ export function EinvPanel({ db, profile, v, lines, party, onSaved }: { db: FirmD
     onSaved()
   }
   const base = safeName(v.number)
+  const native = isNative()
+  const portal = async (kind: 'ewb' | 'einv', json: unknown) => {
+    const logins = await loadPortalLogins(db.firmId)
+    const login = kind === 'ewb' ? logins.ewb : logins.einv ?? logins.ewb
+    if (!login) toast('Tip: save your portal login in More → Portal login to skip typing it')
+    try {
+      await runPortal({ kind, login, json, docNo: v.number, onResult: (r) => { save(r); toast(kind === 'ewb' ? `E-way bill ${r.ewbNo} saved on the bill` : 'IRN saved on the bill') }, onDiag: () => toast('Page report saved (More → Portal login)') })
+    } catch (e) { toast(`Could not open the portal: ${(e as Error).message}`) }
+  }
 
   return (
     <div className="card no-print">
@@ -36,23 +48,25 @@ export function EinvPanel({ db, profile, v, lines, party, onSaved }: { db: FirmD
       {info.irn && <div className="muted" style={{ fontSize: '0.85em', wordBreak: 'break-all' }}>IRN {info.irn}{info.ackNo ? ` · Ack ${info.ackNo}` : ''}</div>}
       {info.ewbNo && <div className="muted" style={{ fontSize: '0.85em' }}>E-way bill {info.ewbNo}{info.ewbDt ? ` · ${info.ewbDt}` : ''}</div>}
       {showEinv && eBlock && <div className="banner warn">{eBlock}</div>}
+      {info.irn && !info.signedQr && <div className="banner warn">The signed QR is not on this bill yet. Download the e-invoice (JSON or Excel) from the portal and pick it under “Edit IRN / EWB” so the QR prints.</div>}
       {wBlock && wBlock !== 'n/a' && isEwbType && <div className="muted" style={{ fontSize: '0.85em' }}>E-way bill: {wBlock}</div>}
       {isEwbType && !wBlock && v.total <= 50000 && !info.ewbNo && <div className="muted" style={{ fontSize: '0.85em' }}>Value is ₹50,000 or less, so an e-way bill is usually not needed.</div>}
       <div className="grid2" style={{ marginTop: 8 }}>
+        {showEinv && !eBlock && native && !info.irn && <button className="btn primary" onClick={() => void portal('einv', buildEinvoice(x))}>Generate IRN on portal</button>}
         {showEinv && !eBlock && <button className="btn" onClick={() => saveJson(buildEinvoice(x), `EINV_${base}.json`).then(() => toast('E-invoice JSON ready'))}>e-Invoice JSON</button>}
-        {showEinv && <a className="btn" href={PORTAL_EINV} target="_blank" rel="noopener">Open e-invoice portal</a>}
-        {isEwbType && !wBlock && <button className="btn" onClick={() => setSheet('ewb')}>e-Way Bill JSON</button>}
-        {isEwbType && !wBlock && <a className="btn" href={PORTAL_EWB} target="_blank" rel="noopener">Open e-way bill portal</a>}
+        {showEinv && !native && <a className="btn" href={PORTAL_EINV} target="_blank" rel="noopener">Open e-invoice portal</a>}
+        {isEwbType && !wBlock && <button className={`btn ${native && !info.ewbNo ? 'primary' : ''}`} onClick={() => setSheet('ewb')}>{native ? 'E-way bill' : 'e-Way Bill JSON'}</button>}
+        {isEwbType && !wBlock && !native && <a className="btn" href={PORTAL_EWB} target="_blank" rel="noopener">Open e-way bill portal</a>}
         <button className="btn" onClick={() => setSheet('enter')}>{info.irn || info.ewbNo ? 'Edit IRN / EWB' : 'Enter IRN / e-way bill no'}</button>
       </div>
-      {showEinv && <div className="muted" style={{ fontSize: '0.8em', marginTop: 6 }}>Upload the JSON on the portal under Bulk upload. Then bring back the IRN and signed QR here (paste or pick the portal’s reply file) so they print on the invoice.</div>}
-      {sheet === 'ewb' && <EwbSheet info={info} onClose={() => setSheet(null)} onMake={(t) => { save({ transport: t }); void saveJson(buildEwayBill(x, t), `EWB_${base}.json`).then(() => toast('E-way bill JSON ready')); setSheet(null) }} />}
+      {(showEinv || isEwbType) && <div className="muted" style={{ fontSize: '0.8em', marginTop: 6 }}>{native ? <>The portal opens inside the app with your login filled (<Link className="link" to="/settings/portal">portal login</Link>). Type the captcha/OTP, tap Upload and Generate; the number comes back to this bill by itself.</> : 'Upload the JSON on the portal under Bulk upload, then bring back the IRN / e-way bill number here (paste or pick the portal’s reply file) so they print on the invoice.'}</div>}
+      {sheet === 'ewb' && <EwbSheet info={info} native={native} onClose={() => setSheet(null)} onMake={(t, how) => { save({ transport: t }); setSheet(null); if (how === 'portal') void portal('ewb', buildEwayBill(x, t)); else void saveJson(buildEwayBill(x, t), `EWB_${base}.json`).then(() => toast('E-way bill JSON ready')) }} />}
       {sheet === 'enter' && <EnterSheet info={info} docNo={v.number} onClose={() => setSheet(null)} onSave={(p) => { save(p); setSheet(null); toast('Saved on the bill') }} />}
     </div>
   )
 }
 
-function EwbSheet({ info, onClose, onMake }: { info: EinvInfo; onClose: () => void; onMake: (t: TransportInfo) => void }) {
+function EwbSheet({ info, native, onClose, onMake }: { info: EinvInfo; native: boolean; onClose: () => void; onMake: (t: TransportInfo, how: 'portal' | 'json') => void }) {
   const [t, setT] = useState<TransportInfo>(info.transport ?? { mode: '1', vehicleNo: '', distance: 0, transporterId: '', transporterName: '', docNo: '', docDate: todayIso() })
   const set = (p: Partial<TransportInfo>) => setT({ ...t, ...p })
   const veh = t.vehicleNo.replace(/[\s-]/g, '').toUpperCase()
@@ -70,7 +84,8 @@ function EwbSheet({ info, onClose, onMake }: { info: EinvInfo; onClose: () => vo
           <Field label={t.mode === '1' ? 'LR / GR number' : 'RR / airway bill / BL no'}><input className="input" value={t.docNo} onChange={(e) => set({ docNo: e.target.value })} /></Field>
           <Field label="Date"><input className="input" type="date" value={t.docDate} onChange={(e) => set({ docDate: e.target.value })} /></Field>
         </div>
-        <button className="btn primary" disabled={!ok} onClick={() => onMake({ ...t, vehicleNo: veh })}>Make e-way bill JSON</button>
+        {native && <button className="btn primary" disabled={!ok} onClick={() => onMake({ ...t, vehicleNo: veh }, 'portal')}>Generate on portal</button>}
+        <button className={`btn ${native ? '' : 'primary'}`} disabled={!ok} onClick={() => onMake({ ...t, vehicleNo: veh }, 'json')}>{native ? 'Only download JSON' : 'Make e-way bill JSON'}</button>
       </div>
     </Sheet>
   )

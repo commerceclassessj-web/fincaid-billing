@@ -7,6 +7,7 @@ import Backup from './pages/Backup'
 import Security from './pages/Security'
 import DataExcel from './pages/DataExcel'
 import BulkB2c from './pages/BulkB2c'
+import PortalLogin from './pages/PortalLogin'
 import EntryForm from './pages/EntryForm'
 import EntryView from './pages/EntryView'
 import Ledgers, { LedgerEdit, LedgerStatement } from './pages/Ledgers'
@@ -88,6 +89,7 @@ function Gate() {
         <Route path="/backup" element={<Backup />} />
         <Route path="/data" element={<DataExcel />} />
         <Route path="/bulk-b2c" element={<BulkB2c />} />
+        <Route path="/settings/portal" element={<PortalLogin />} />
         <Route path="/settings/security" element={<Security />} />
         <Route path="/licence" element={<Licence />} />
         <Route path="/settings/appearance" element={<Appearance />} />
