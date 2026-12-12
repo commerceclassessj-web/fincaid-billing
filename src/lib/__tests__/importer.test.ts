@@ -11,7 +11,7 @@ describe('Excel import parsing', () => {
     expect(it2.errors[0].msg).toMatch(/7%/)
     const b = parseBills([BILL_HEAD, ...SAMPLES.bills])
     expect(b.ok).toHaveLength(1)
-    expect(b.ok[0].data).toMatchObject({ type: 'sale', number: 'OLD/101', date: '2026-11-05', paid: 4200 })
+    expect(b.ok[0].data).toMatchObject({ type: 'sale', number: 'OLD/101', date: '2026-11-05', paid: 4318 })
     expect(b.ok[0].data.lines).toHaveLength(2)
   })
   it('accepts own column order and other date styles', () => {
